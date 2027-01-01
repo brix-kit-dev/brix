@@ -6,19 +6,14 @@
  */
 package io.brix.platform.tenant.service;
 
-import java.net.URI;
-import java.net.URISyntaxException;
-import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.OffsetDateTime;
-import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
 import org.springframework.data.domain.PageRequest;
-import org.springframework.web.util.UriComponentsBuilder;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
@@ -56,7 +51,6 @@ import io.runtime.sdk.capability.EventBusCapability;
 import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability;
 import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability.IdentitySetupException;
 import io.runtime.sdk.capability.NotificationCapability;
-import io.runtime.sdk.capability.NotificationRequest;
 import io.runtime.sdk.capability.NotificationTemplateKeys;
 
 /**
@@ -74,7 +68,6 @@ import io.runtime.sdk.capability.NotificationTemplateKeys;
 public class FirstOwnerInvitationService {
 
     private static final Duration DEFAULT_TTL = Duration.ofHours(24);
-    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private final TenantInvitationRepository invitationRepository;
     private final TenantRepository tenantRepository;
@@ -84,10 +77,9 @@ public class FirstOwnerInvitationService {
     private final BizUserProfileRepository profileRepository;
     private final EventBusCapability eventBusCapability;
     private final TenantAuditLogRepository auditLogRepository;
-    private final Optional<NotificationCapability> notificationCapability;
+    private final InvitationMail mail;
     private final IdGenerator idGenerator;
     private final ObjectMapper objectMapper;
-    private final String inviteBaseUrl;
 
     /**
      * Creates the FIRST_OWNER invitation service.
@@ -113,10 +105,9 @@ public class FirstOwnerInvitationService {
         this.profileRepository = profileRepository;
         this.eventBusCapability = eventBusCapability;
         this.auditLogRepository = auditLogRepository;
-        this.notificationCapability = notificationCapability;
+        this.mail = new InvitationMail(notificationCapability, inviteBaseUrl);
         this.idGenerator = idGenerator;
         this.objectMapper = objectMapper;
-        this.inviteBaseUrl = inviteBaseUrl;
     }
 
     /**
@@ -133,12 +124,12 @@ public class FirstOwnerInvitationService {
         if (hasPendingFirstOwnerInvitation(command.tenantId())) {
             throw new TenantAdministrationException(Code.FIRST_OWNER_INVITATION_EXISTS);
         }
-        TokenPair tokenPair = newTokenPair();
+        InvitationMail.Token token = InvitationMail.newToken();
         TenantInvitation invitation = newFirstOwnerInvitation(
             command.tenantId(),
             command.inviteeEmail(),
             command.platformOperatorRef(),
-            tokenPair.hash());
+            token.hash());
         invitation = invitationRepository.save(invitation);
         boolean setupSent = withIdentitySetupErrors(() -> inviteeIdentitySetupCapability.sendSetupIfRequired(
             command.tenantId(),
@@ -146,7 +137,7 @@ public class FirstOwnerInvitationService {
             command.platformOperatorRef(),
             command.locale()));
         if (!setupSent) {
-            sendInvitation(command.tenantId(), command.inviteeEmail(), tokenPair.raw(), command.locale());
+            sendInvitation(command.tenantId(), command.inviteeEmail(), token, command.locale());
         }
         return view(invitation);
     }
@@ -186,12 +177,12 @@ public class FirstOwnerInvitationService {
             .orElseThrow(() -> new TenantAdministrationException(Code.FIRST_OWNER_INVITATION_MISSING));
         existing.revoke(OffsetDateTime.now());
         invitationRepository.save(existing);
-        TokenPair tokenPair = newTokenPair();
+        InvitationMail.Token token = InvitationMail.newToken();
         TenantInvitation replacement = newFirstOwnerInvitation(
             command.tenantId(),
             existing.getInviteeEmail(),
             command.platformOperatorRef(),
-            tokenPair.hash());
+            token.hash());
         replacement = invitationRepository.save(replacement);
         String replacementInviteeEmail = replacement.getInviteeEmail();
         boolean setupSent = withIdentitySetupErrors(() -> inviteeIdentitySetupCapability.sendSetupIfRequired(
@@ -200,7 +191,7 @@ public class FirstOwnerInvitationService {
             command.platformOperatorRef(),
             command.locale()));
         if (!setupSent) {
-            sendInvitation(command.tenantId(), replacementInviteeEmail, tokenPair.raw(), command.locale());
+            sendInvitation(command.tenantId(), replacementInviteeEmail, token, command.locale());
         }
         return view(replacement);
     }
@@ -312,11 +303,11 @@ public class FirstOwnerInvitationService {
         if (tenantMemberRepository.existsActiveOwnerByTenantId(tenant.getId())) {
             throw new TenantAdministrationException(Code.FIRST_OWNER_ALREADY_EXISTS);
         }
-        TokenPair tokenPair = newTokenPair();
-        invitation.setTokenHash(tokenPair.hash());
+        InvitationMail.Token token = InvitationMail.newToken();
+        invitation.setTokenHash(token.hash());
         invitation.setExpiresAt(OffsetDateTime.now().plus(DEFAULT_TTL));
         invitation = invitationRepository.save(invitation);
-        sendInvitation(invitation.getTenantId(), inviteeEmail, tokenPair.raw(), null);
+        sendInvitation(invitation.getTenantId(), inviteeEmail, token, null);
         return view(invitation);
     }
 
@@ -408,72 +399,10 @@ public class FirstOwnerInvitationService {
     private void sendInvitation(
             Long tenantId,
             String inviteeEmail,
-            String rawToken,
+            InvitationMail.Token token,
             String locale) {
-        NotificationCapability notification = notificationCapability.orElseThrow(
-            () -> new TenantAdministrationException(Code.NOTIFICATION_PROVIDER_MISSING));
-        // The token rides in the fragment: browsers never send it to a server or in a Referer, and
-        // the hosted invitation page reads it into memory only (frontend BRX-FE-ROUTE-004, FE-7).
-        String inviteUrl = UriComponentsBuilder.fromUriString(requireBaseUrl(
-                inviteBaseUrl,
-                Code.FIRST_OWNER_INVITE_BASE_URL_NOT_CONFIGURED,
-                Code.FIRST_OWNER_INVITE_BASE_URL_INVALID))
-            .fragment("token=" + rawToken)
-            .build(true)
-            .toUriString();
-        notification.send(new NotificationRequest(
-            tenantId,
-            inviteeEmail,
-            NotificationTemplateKeys.TENANT_OWNER_INVITATION_INITIAL,
-            locale,
-            Map.of("inviteUrl", inviteUrl)));
-    }
-
-    private static String requireBaseUrl(String value, Code missingCode, Code invalidCode) {
-        if (value == null || value.isBlank()) {
-            throw new TenantAdministrationException(missingCode);
-        }
-        String normalized = value.trim();
-        try {
-            URI uri = new URI(normalized);
-            String scheme = uri.getScheme();
-            if (scheme == null
-                    || (!"https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme))
-                    || uri.getHost() == null
-                    || containsTokenQuery(uri.getRawQuery())
-                    || uri.getRawFragment() != null
-                    || isPlatformConsolePath(uri.getPath())) {
-                throw new TenantAdministrationException(invalidCode);
-            }
-            return normalized;
-        } catch (URISyntaxException ex) {
-            throw new TenantAdministrationException(invalidCode, ex);
-        }
-    }
-
-    /**
-     * The invitation opens the hosted invitation page of the identity protocol surface, never a
-     * page under /platform/** (identity-auth BRX-IA-ONBOARD-002, multi-tenant 5.1 §11.3).
-     */
-    private static boolean isPlatformConsolePath(String path) {
-        return path != null && (path.equals("/platform") || path.startsWith("/platform/"));
-    }
-
-    private static boolean containsTokenQuery(String rawQuery) {
-        if (rawQuery == null || rawQuery.isBlank()) {
-            return false;
-        }
-        for (String parameter : rawQuery.split("&")) {
-            String name = parameter;
-            int equals = parameter.indexOf('=');
-            if (equals >= 0) {
-                name = parameter.substring(0, equals);
-            }
-            if ("token".equalsIgnoreCase(name)) {
-                return true;
-            }
-        }
-        return false;
+        mail.send(tenantId, inviteeEmail, NotificationTemplateKeys.TENANT_OWNER_INVITATION_INITIAL, locale, token,
+            Map.of());
     }
 
     private void publishFirstOwnerAccepted(
@@ -531,16 +460,6 @@ public class FirstOwnerInvitationService {
             throw new IllegalArgumentException("email is required");
         }
         return email.trim().toLowerCase(Locale.ROOT);
-    }
-
-    private static TokenPair newTokenPair() {
-        byte[] bytes = new byte[32];
-        SECURE_RANDOM.nextBytes(bytes);
-        String raw = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-        return new TokenPair(raw, SecretHashing.sha256Base64Url(raw));
-    }
-
-    private record TokenPair(String raw, String hash) {
     }
 
     private static <T> T withIdentitySetupErrors(IdentitySetupCall<T> call) {

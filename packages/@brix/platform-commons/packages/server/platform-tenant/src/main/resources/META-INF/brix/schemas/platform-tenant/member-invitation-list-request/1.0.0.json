@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-tenant/member-invitation-list-request/1.0.0",
+  "title": "The query of GET /api/tenant/member-invitations",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "page": { "type": "integer", "minimum": 1, "maximum": 100000, "description": "The page, from 1; 1 when left out" },
+    "size": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Invitations a page; 20 when left out" }
+  }
+}

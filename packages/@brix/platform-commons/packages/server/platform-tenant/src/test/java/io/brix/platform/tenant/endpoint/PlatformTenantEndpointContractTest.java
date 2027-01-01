@@ -7,7 +7,10 @@ package io.brix.platform.tenant.endpoint;
 
 import static io.brix.platform.tenant.endpoint.TestEndpointCalls.NO_BODY;
 import static io.brix.platform.tenant.endpoint.TestEndpointCalls.NO_TRACE;
+import static io.brix.platform.tenant.endpoint.TestEndpointCalls.assertRefused;
 import static io.brix.platform.tenant.endpoint.TestEndpointCalls.bodyOf;
+import static io.brix.platform.tenant.endpoint.TestEndpointCalls.declared;
+import static io.brix.platform.tenant.endpoint.TestEndpointCalls.headers;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -47,12 +50,9 @@ import io.runtime.orchestrator.endpoint.EndpointResponse;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
 import io.runtime.orchestrator.endpoint.ReplayableAnswers;
 import io.runtime.orchestrator.endpoint.TenantGrantTable;
-import io.runtime.orchestrator.plugin.ClasspathPluginRuntimeDescriptorResolver;
-import io.runtime.orchestrator.plugin.PluginRuntimeDescriptor;
 import io.runtime.sdk.page.Page;
 import io.runtime.sdk.page.PageRequest;
 import io.runtime.sdk.plugin.AccessScope;
-import io.runtime.sdk.plugin.EndpointHandler;
 
 /**
  * platform-tenant's endpoints through the dispatcher's typed path: their requests and answers fit the schemas
@@ -302,31 +302,6 @@ class PlatformTenantEndpointContractTest {
             "actor", "x-auth-tenant-role-type", role, "x-auth-tenant-ref-id", "7")), NO_TRACE);
     }
 
-    /**
-     * The dispatcher with one of platform-tenant's endpoints as its descriptor declares it, and the grant table the
-     * runtime builds from the descriptor's permissions: the access policy, the method, the path and the schemas are
-     * the manifest's. The answer is not replayed here, which comes after the checks this class looks at.
-     */
-    private static DefaultPluginEndpointDispatcher declared(String endpointId, EndpointHandler<?, ?> handler) {
-        PluginRuntimeDescriptor descriptor = new ClasspathPluginRuntimeDescriptorResolver()
-            .resolve(new PlatformTenantPlugin()).orElseThrow();
-        PluginRuntimeDescriptor.EndpointDeclaration endpoint = descriptor.endpointDeclarations().get(endpointId);
-        List<TenantGrantTable.PermissionDeclaration> permissions = descriptor.permissionDeclarations().stream()
-            .map(permission -> new TenantGrantTable.PermissionDeclaration("platform-tenant", permission.id(),
-                permission.grants()))
-            .toList();
-        List<TenantGrantTable.EndpointPolicyDeclaration> policies = descriptor.endpointDeclarations().values().stream()
-            .map(declared -> new TenantGrantTable.EndpointPolicyDeclaration("platform-tenant", declared.id(),
-                declared.accessPolicy()))
-            .toList();
-        DefaultPluginEndpointDispatcher dispatcher = TestEndpointCalls.dispatcher();
-        dispatcher.replaceSnapshot(List.of(new EndpointRoute("platform-tenant", endpoint.id(), endpoint.method(),
-            endpoint.path(), endpoint.accessPolicy(), handler, new EndpointContract(
-                endpoint.contract().requestSchemaRef(), endpoint.contract().responseSchemaRef(),
-                endpoint.contract().status()))), TenantGrantTable.build(permissions, policies));
-        return dispatcher;
-    }
-
     private static EndpointResponse accept(DefaultPluginEndpointDispatcher dispatcher, Object body,
             Map<String, String> caller) {
         return dispatcher.invoke("POST", "/api/tenant/first-owner-invitations/accept", bodyOf(body), Map.of(),
@@ -335,17 +310,5 @@ class PlatformTenantEndpointContractTest {
 
     private static EndpointResponse session(DefaultPluginEndpointDispatcher dispatcher, Map<String, String> caller) {
         return dispatcher.invoke("GET", "/api/tenant/session", NO_BODY, Map.of(), headers(caller), NO_TRACE);
-    }
-
-    private static void assertRefused(String code, int status, org.junit.jupiter.api.function.Executable call) {
-        EndpointAccessDeniedException refused = assertThrows(EndpointAccessDeniedException.class, call, code);
-        assertEquals(code, refused.errorCode());
-        assertEquals(status, refused.status());
-    }
-
-    private static Map<String, List<String>> headers(Map<String, String> values) {
-        Map<String, List<String>> headers = new LinkedHashMap<>();
-        values.forEach((name, value) -> headers.put(name, List.of(value)));
-        return headers;
     }
 }

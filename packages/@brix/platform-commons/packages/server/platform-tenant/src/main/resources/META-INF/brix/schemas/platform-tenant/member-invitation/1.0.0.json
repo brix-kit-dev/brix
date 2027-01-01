@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-tenant/member-invitation/1.0.0",
+  "title": "An invitation that nobody has accepted yet. Its link is in the mail alone.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["invitationId", "email", "role", "status", "createdAt", "expiresAt"],
+  "properties": {
+    "invitationId": { "type": "string", "minLength": 1 },
+    "email": { "type": "string", "minLength": 1, "x-brix-classification": "personal" },
+    "role": { "type": "string", "minLength": 1, "description": "OWNER, ADMIN or MEMBER" },
+    "status": {
+      "type": "string",
+      "minLength": 1,
+      "description": "PENDING, or EXPIRED when the link works no more; the invitation can be sent again either way"
+    },
+    "createdAt": { "type": "string", "format": "date-time" },
+    "expiresAt": { "type": "string", "format": "date-time" }
+  }
+}

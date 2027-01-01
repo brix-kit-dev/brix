@@ -5,12 +5,15 @@
  */
 package io.brix.platform.tenant.support;
 
+import static org.junit.jupiter.api.Assertions.fail;
+
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 import org.flywaydb.core.Flyway;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -79,9 +82,31 @@ public final class TenantPostgres {
         }
     }
 
+    /** Returns once PostgreSQL shows this many sessions of this test waiting for a lock; others may run beside it. */
+    public void awaitSessionsWaitingForALock(int sessions) throws SQLException, InterruptedException {
+        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        int waiting = -1;
+        // A connection of its own without a transaction: each statement then sees the sessions as they are now.
+        try (Connection watcher = connect(); Statement statement = watcher.createStatement()) {
+            while (System.nanoTime() < end) {
+                try (ResultSet rows = statement.executeQuery("SELECT count(*) FROM pg_stat_activity"
+                        + " WHERE application_name = current_setting('application_name')"
+                        + " AND datname = current_database() AND wait_event_type = 'Lock'")) {
+                    rows.next();
+                    waiting = rows.getInt(1);
+                }
+                if (waiting == sessions) {
+                    return;
+                }
+                Thread.sleep(10);
+            }
+        }
+        fail(sessions + " sessions should wait for a lock, " + waiting + " do");
+    }
+
     private String url() {
         String url = System.getenv("BRIX_P0_POSTGRES_URL");
-        return url + (url.contains("?") ? "&" : "?") + "currentSchema=" + schema;
+        return url + (url.contains("?") ? "&" : "?") + "currentSchema=" + schema + "&ApplicationName=" + schema;
     }
 
     private static String user() {

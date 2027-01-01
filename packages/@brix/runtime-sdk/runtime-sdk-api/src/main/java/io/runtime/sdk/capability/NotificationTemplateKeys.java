@@ -76,6 +76,12 @@ public final class NotificationTemplateKeys {
     /** Initial setup link for a pending first tenant owner identity. */
     public static final String TENANT_OWNER_SETUP_INITIAL = "tenant.owner.setup.initial";
 
+    /**
+     * Invitation link that a tenant's own staff sends to somebody who is to join them; variables {@code inviteUrl},
+     * {@code tenantName} and {@code days}.
+     */
+    public static final String TENANT_MEMBER_INVITATION = "tenant.member.invitation";
+
     private NotificationTemplateKeys() {
     }
 }

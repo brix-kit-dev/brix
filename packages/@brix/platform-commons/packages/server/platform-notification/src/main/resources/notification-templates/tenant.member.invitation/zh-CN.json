@@ -1,0 +1,5 @@
+{
+  "subject": "邀请您加入「{{tenantName}}」",
+  "body": "您好，\n\n「{{tenantName}}」邀请您成为他们的一员。请在 {{days}} 天内打开下面的链接接受邀请：\n{{inviteUrl}}\n\n链接只能用一次。如果您不认识他们，不用理会这封邮件。",
+  "variables": ["inviteUrl", "tenantName", "days"]
+}

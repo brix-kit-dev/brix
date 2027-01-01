@@ -41,6 +41,8 @@ import io.brix.platform.tenant.repository.TenantMemberRepository;
 import io.brix.platform.tenant.repository.TenantPrincipalRepository;
 import io.brix.platform.tenant.repository.TenantRepository;
 import io.brix.platform.tenant.service.FirstOwnerInvitationService;
+import io.brix.platform.tenant.service.MemberInvitationService;
+import io.brix.platform.tenant.service.MemberInvitationServiceImpl;
 import io.brix.platform.tenant.service.TenantAdministrationService;
 import io.brix.platform.tenant.service.TenantMemberService;
 import io.brix.platform.tenant.service.TenantMemberServiceImpl;
@@ -244,8 +246,8 @@ public class TenantAutoConfiguration {
     }
 
     /**
-     * The members of a tenant, which the endpoints of its own staff get through their plugin's context. The declared type
-     * is the class whose {@code @Capability} the host's registry looks for, before anything has made the bean.
+     * The members of a tenant, which the endpoints of its own staff get through their plugin's context. The declared
+     * type is the class whose {@code @Capability} the host's registry looks for, before anything has made the bean.
      */
     @Bean
     @ConditionalOnMissingBean(TenantMemberService.class)
@@ -253,6 +255,28 @@ public class TenantAutoConfiguration {
             PersistenceCapability persistence,
             FirstOwnerInviteeIdentitySetupCapability identities) {
         return new TenantMemberServiceImpl(persistence.repository(TenantMemberRepository.class), identities);
+    }
+
+    /** The invitations of a tenant's own staff, for the same endpoints; its link opens the first owner's page, too. */
+    @Bean
+    @ConditionalOnMissingBean(MemberInvitationService.class)
+    public MemberInvitationServiceImpl memberInvitationService(
+            PersistenceCapability persistence,
+            FirstOwnerInviteeIdentitySetupCapability identities,
+            ObjectProvider<NotificationCapability> notifications,
+            FirstOwnerInvitationProperties links,
+            IdGenerator idGenerator,
+            ObjectMapper objectMapper) {
+        return new MemberInvitationServiceImpl(
+            persistence.repository(TenantInvitationRepository.class),
+            persistence.repository(TenantRepository.class),
+            persistence.repository(TenantMemberRepository.class),
+            persistence.repository(TenantAuditLogRepository.class),
+            identities,
+            Optional.ofNullable(notifications.getIfAvailable()),
+            links.getInviteBaseUrl(),
+            idGenerator,
+            objectMapper);
     }
 
     /**

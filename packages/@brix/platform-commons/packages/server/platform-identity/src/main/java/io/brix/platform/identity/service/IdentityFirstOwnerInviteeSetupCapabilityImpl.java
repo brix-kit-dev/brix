@@ -115,6 +115,11 @@ public class IdentityFirstOwnerInviteeSetupCapabilityImpl implements FirstOwnerI
             .collect(Collectors.toMap(IdentityRepository.Address::getId, IdentityRepository.Address::getEmail)));
     }
 
+    @Override
+    public Optional<Long> findIdentityId(String email) {
+        return unitOfWork.readOnly(() -> identityRepository.findIdByEmail(normalizeEmail(email)));
+    }
+
     private boolean sendSetupInUnitOfWork(
             Long tenantId,
             String inviteeEmail,

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-tenant/member-invitation-request/1.0.0",
+  "title": "One invitation of the caller's tenant, to send it again or to revoke it",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["invitationId"],
+  "properties": {
+    "invitationId": { "type": "integer", "minimum": 1 }
+  }
+}

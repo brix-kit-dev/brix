@@ -10,6 +10,7 @@ import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -86,4 +87,34 @@ public interface TenantInvitationRepository extends JpaRepository<TenantInvitati
             @Param("inviteeEmail") String inviteeEmail,
             @Param("purpose") InvitationPurpose purpose,
             @Param("status") InvitationStatus status);
+
+    /** Locks an invitation that the tenant's own staff has sent; neither another tenant's nor the first owner's. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT i FROM TenantInvitation i
+            WHERE i.id = :id
+              AND i.tenantId = :tenantId
+              AND i.invitationPurpose = 'TENANT_MEMBER'
+            """)
+    Optional<TenantInvitation> findMemberInvitationForUpdate(@Param("tenantId") Long tenantId, @Param("id") Long id);
+
+    /** Locks the open invitation that the tenant's own staff has sent to the address, its link expired or not. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT i FROM TenantInvitation i
+            WHERE i.tenantId = :tenantId
+              AND i.inviteeEmail = :inviteeEmail
+              AND i.invitationPurpose = 'TENANT_MEMBER'
+              AND i.status = 'PENDING'
+            """)
+    Optional<TenantInvitation> findPendingMemberInvitationForUpdate(
+            @Param("tenantId") Long tenantId,
+            @Param("inviteeEmail") String inviteeEmail);
+
+    /** One page of a tenant's invitations of a purpose in a state. */
+    Page<TenantInvitation> findByTenantIdAndInvitationPurposeAndStatus(
+            Long tenantId,
+            InvitationPurpose invitationPurpose,
+            InvitationStatus status,
+            Pageable pageable);
 }

@@ -43,7 +43,10 @@ import io.brix.platform.identity.repository.SetupTokenRepository;
 import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability;
 import io.runtime.sdk.capability.registry.Capability;
 
-/** The addresses behind the members of a tenant, which the tenant owner asks for all at once when it lists them. */
+/**
+ * The addresses behind the members of a tenant, which the tenant owner asks for all at once when it lists them, and the
+ * account behind an address, for which it asks when it invites somebody.
+ */
 @EnabledIfEnvironmentVariable(named = "BRIX_P0_POSTGRES_URL", matches = "jdbc:postgresql:.+")
 @DataJpaTest(properties = "spring.jpa.hibernate.ddl-auto=none")
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -81,11 +84,9 @@ class IdentityEmailsTest {
         PlatformAdmin active = mock(PlatformAdmin.class);
         when(active.isActive()).thenReturn(true);
         when(administrators.findByIdentityId(7L)).thenReturn(Optional.of(active));
-        FirstOwnerInviteeIdentitySetupCapability owner = new IdentityFirstOwnerInviteeSetupCapabilityImpl(identities,
-            administrators, mock(SetupTokenRepository.class), Optional.empty(),
-            new SnowflakeIdGenerator(1), "https://id.example.test/auth/setup",
-            new TransactionTemplateUnitOfWork(transactions, IdentityPostgres.LIMIT_SECONDS));
+        FirstOwnerInviteeIdentitySetupCapability owner = owner(administrators);
         DATABASE.execute("""
+            DELETE FROM sys_identity;
             INSERT INTO sys_identity (id, username, email, status) VALUES
                 (7, 'seven', 'seven@example.invalid', 'ACTIVE'), (8, 'eight', 'eight@example.invalid', 'DISABLED'),
                 (9, 'nine', 'nine@example.invalid', 'PENDING_SETUP'), (10, 'ten', 'ten@example.invalid', 'ACTIVE')""");
@@ -100,6 +101,28 @@ class IdentityEmailsTest {
     @Test
     void theHostsRegistryDoesNotFindIt() {
         assertNull(IdentityFirstOwnerInviteeSetupCapabilityImpl.class.getAnnotation(Capability.class));
+    }
+
+    @Test
+    void anAddressHasItsAccountWhateverItsStatusAndHoweverItIsWritten() throws SQLException {
+        FirstOwnerInviteeIdentitySetupCapability owner = owner(mock(PlatformAdminRepository.class));
+        DATABASE.execute("""
+            DELETE FROM sys_identity;
+            INSERT INTO sys_identity (id, username, email, status) VALUES
+                (7, 'seven', 'Seven@example.invalid', 'ACTIVE'), (8, 'eight', 'eight@example.invalid', 'DISABLED'),
+                (9, 'nine', 'nine@example.invalid', 'PENDING_SETUP')""");
+
+        assertEquals(Optional.of(7L), owner.findIdentityId("seven@example.invalid"));
+        assertEquals(Optional.of(8L), owner.findIdentityId(" EIGHT@example.invalid "));
+        assertEquals(Optional.of(9L), owner.findIdentityId("nine@example.invalid"));
+        assertEquals(Optional.empty(), owner.findIdentityId("nobody@example.invalid"));
+    }
+
+    private FirstOwnerInviteeIdentitySetupCapability owner(PlatformAdminRepository administrators) {
+        return new IdentityFirstOwnerInviteeSetupCapabilityImpl(identities, administrators,
+            mock(SetupTokenRepository.class), Optional.empty(), new SnowflakeIdGenerator(1),
+            "https://id.example.test/auth/setup",
+            new TransactionTemplateUnitOfWork(transactions, IdentityPostgres.LIMIT_SECONDS));
     }
 
     @SpringBootConfiguration

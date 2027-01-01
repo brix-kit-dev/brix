@@ -26,6 +26,39 @@ All notable changes to Brix Framework are documented here.
     implementation without it is asked for one after the other.
   - The manifest of platform-tenant requires `TenantMemberService`, which the plugin's own auto-configuration makes. A host
     that registers capabilities by hand registers this one, too, or the plugin does not start.
+- **The staff of a tenant can invite colleagues, send an invitation again and take it back** (multi-tenant §5.5, §5.7
+  and §9.8.2). The hosted page does not accept such an invitation yet, so nothing in the staff console sends one.
+  - `GET /api/tenant/member-invitations` needs `tenant:member:read` and answers the invitations that nobody has accepted
+    yet, the newest on top, in pages like the members. Each is `PENDING`, or `EXPIRED` once its link has run out.
+    Whoever may read only their own record gets an empty page.
+  - Three calls need `tenant:member:invite` and an `Idempotency-Key`. `POST /api/tenant/member-invitations` takes an
+    `email` and a `role`, which is `OWNER`, `ADMIN` or `MEMBER`; `POST .../{invitationId}/resend` sends one again, and
+    `DELETE .../{invitationId}` takes it back. An invitation that gives the role of an owner needs
+    `tenant:owner:transfer` as well: without it each of them answers 403 `platform-tenant.owner_only`. So does inviting
+    an address in another role while such an invitation of it has run out, since the new one would end it.
+  - A link works for 7 days and is in the mail alone: the database keeps the hash of its token. Sending again makes the
+    earlier link worthless.
+  - 409 `platform-tenant.member_invitation_exists`: the address has an invitation in force. 409
+    `platform-tenant.already_member`: it belongs to somebody in this tenant, whatever their status. Every other address
+    is answered alike, whether it has an account or not. 409 `platform-tenant.member_invitation_not_pending` and 404
+    `platform-tenant.member_invitation_not_found` are for the other two calls. 503 `notification.delivery.failed`: the
+    mail has not gone out, and nothing has changed.
+  - The tenant's audit has `MEMBER_INVITED`, `MEMBER_INVITATION_RESENT` and `MEMBER_INVITATION_REVOKED`, with the member
+    who did it and the role, without the address.
+  - The mail is the template `tenant.member.invitation` (`NotificationTemplateKeys.TENANT_MEMBER_INVITATION`), in
+    Chinese and English, with `inviteUrl`, `tenantName` and `days`. It is in the language that the host is set to. The
+    link opens the page of `brix.tenant.first-owner-invitation.invite-base-url`.
+  - `FirstOwnerInviteeIdentitySetupCapability` has `findIdentityId(email)`, whose account an address is. To do in a host
+    with an implementation of its own: answer it. Without it nobody is found, and somebody who is in the tenant already
+    can be invited once more.
+  - platform-tenant's migration V008 adds a check and a unique index to `sys_tenant_invitation`: what an invitation is
+    for says who sends it and which role it may give, and an address has one open invitation of a tenant's own staff. No
+    version has written a row that is in the way. If somebody has by hand, the migration names the first 20 such rows,
+    and the host does not start until they are corrected. It takes the exclusive lock of the table, for which it waits
+    10 seconds at most: whatever reads or writes an invitation waits until it commits, and nothing else does.
+  - The previous version runs on the new table. It accepts no such invitation and leaves the row as it is.
+  - The manifest of platform-tenant requires `MemberInvitationService`, too; a host that registers capabilities by hand
+    registers it like `TenantMemberService`.
 - **A read-only view of the host's messages for platform operational modules** (root BRX-RS-HOST-025, runtime-shell
   3.8.0). A module that lists `runtime.message-view` under `privileges.allowlist` of its `platform-operational.yaml`
   gets `context.runtimeView().messages()`, a `RuntimeMessageView`. Without the privilege the call fails with

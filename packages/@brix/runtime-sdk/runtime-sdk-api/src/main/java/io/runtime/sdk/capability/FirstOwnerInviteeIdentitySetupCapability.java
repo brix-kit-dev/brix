@@ -8,6 +8,7 @@ package io.runtime.sdk.capability;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 
 import io.runtime.sdk.annotation.Since;
 import io.runtime.sdk.error.BrixException;
@@ -83,6 +84,18 @@ public interface FirstOwnerInviteeIdentitySetupCapability {
             }
         }
         return emails;
+    }
+
+    /**
+     * Returns whose e-mail this is, whatever the state of their account, so that the tenant owner can tell whether they
+     * are in the tenant already. It is for that alone: no answer may tell whether an address has an account. An
+     * implementation without the method knows nobody.
+     *
+     * @since 3.3.0
+     */
+    @Since("3.3.0")
+    default Optional<Long> findIdentityId(String email) {
+        return Optional.empty();
     }
 
     /**

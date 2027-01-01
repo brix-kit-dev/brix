@@ -101,15 +101,126 @@ endpoints:
         policyRef: interactive-read
       idempotency:
         mode: not-applicable
+    # The invitations of the caller's tenant that nobody has accepted yet. They belong to the list of its members, so
+    # the same permission shows them; a MEMBER, who reads only its own record, has none to read.
+    - endpointId: platform-tenant.member-invitations.list.v1
+      transport: http
+      method: GET
+      path: /api/tenant/member-invitations
+      request:
+        schemaRef: brix://schemas/platform-tenant/member-invitation-list-request/1.0.0
+      response:
+        schemaRef: brix://schemas/platform-tenant/member-invitation-page/1.0.0
+      handlerId: platform-tenant.member-invitations.list.v1
+      authentication:
+        mode: required
+        policyRef: tenant-actor
+      authorization:
+        permissions:
+          - tenant:member:read
+        decision: all
+        resourcePolicyRef: granted-scope
+      tenantContext:
+        mode: required
+        sourcePolicyRef: authenticated-tenant
+      timeout:
+        policyRef: interactive-read
+      idempotency:
+        mode: not-applicable
+    # Whoever invites needs tenant:member:invite, and for an invitation that gives the role of an owner
+    # tenant:owner:transfer, too. The tenant owner judges the second for the invitation in question (multi-tenant §5.5,
+    # §9.8.2, BRX-TENANT-AUTHZ-007), so both are declared here; the handler refuses whoever holds the second alone.
+    - endpointId: platform-tenant.member-invitations.create.v1
+      transport: http
+      method: POST
+      path: /api/tenant/member-invitations
+      request:
+        schemaRef: brix://schemas/platform-tenant/invite-member-request/1.0.0
+      response:
+        schemaRef: brix://schemas/platform-tenant/member-invitation/1.0.0
+      handlerId: platform-tenant.member-invitations.create.v1
+      authentication:
+        mode: required
+        policyRef: tenant-actor
+      authorization:
+        permissions:
+          - tenant:member:invite
+          - tenant:owner:transfer
+        decision: any
+        resourcePolicyRef: granted-scope
+      tenantContext:
+        mode: required
+        sourcePolicyRef: authenticated-tenant
+      timeout:
+        policyRef: interactive-write
+      idempotency:
+        mode: required
+        retentionPolicyRef: idempotency-24h
+    - endpointId: platform-tenant.member-invitations.resend.v1
+      transport: http
+      method: POST
+      path: /api/tenant/member-invitations/{invitationId}/resend
+      request:
+        schemaRef: brix://schemas/platform-tenant/member-invitation-request/1.0.0
+      response:
+        schemaRef: brix://schemas/platform-tenant/member-invitation/1.0.0
+      handlerId: platform-tenant.member-invitations.resend.v1
+      authentication:
+        mode: required
+        policyRef: tenant-actor
+      authorization:
+        permissions:
+          - tenant:member:invite
+          - tenant:owner:transfer
+        decision: any
+        resourcePolicyRef: granted-scope
+      tenantContext:
+        mode: required
+        sourcePolicyRef: authenticated-tenant
+      timeout:
+        policyRef: interactive-write
+      idempotency:
+        mode: required
+        retentionPolicyRef: idempotency-24h
+    - endpointId: platform-tenant.member-invitations.revoke.v1
+      transport: http
+      method: DELETE
+      path: /api/tenant/member-invitations/{invitationId}
+      request:
+        schemaRef: brix://schemas/platform-tenant/member-invitation-request/1.0.0
+      response:
+        schemaRef: brix://schemas/platform-tenant/no-content/1.0.0
+        status: 204
+      handlerId: platform-tenant.member-invitations.revoke.v1
+      authentication:
+        mode: required
+        policyRef: tenant-actor
+      authorization:
+        permissions:
+          - tenant:member:invite
+          - tenant:owner:transfer
+        decision: any
+        resourcePolicyRef: granted-scope
+      tenantContext:
+        mode: required
+        sourcePolicyRef: authenticated-tenant
+      timeout:
+        policyRef: interactive-write
+      idempotency:
+        mode: required
+        retentionPolicyRef: idempotency-24h
 capabilities:
   required:
     - id: io.runtime.sdk.capability.EventBusCapability
       version: ">=3.0.10 <4.0.0"
     - id: io.runtime.sdk.capability.PersistenceCapability
       version: ">=3.2.0 <4.0.0"
-    # A service of this plugin's own, made by its auto-configuration, and no platform capability: a handler gets nothing
-    # but what its context gives it. It works in this plugin's unit of work alone, so no other plugin can use it.
+    # Two services of this plugin's own, made by its auto-configuration, and no platform capabilities: a handler gets
+    # nothing but what its context gives it. They work in this plugin's unit of work alone, so no other plugin can use
+    # them.
     - id: io.brix.platform.tenant.service.TenantMemberService
+      version: ">=3.2.0 <4.0.0"
+    - id: io.brix.platform.tenant.service.MemberInvitationService
       version: ">=3.2.0 <4.0.0"
   optional:
     - id: io.brix.platform.tenant.internal.TenantAdministration

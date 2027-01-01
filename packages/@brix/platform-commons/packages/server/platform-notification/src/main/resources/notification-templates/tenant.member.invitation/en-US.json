@@ -1,0 +1,5 @@
+{
+  "subject": "{{tenantName}} invites you to join them",
+  "body": "Hello,\n\n{{tenantName}} invites you to join them. Open this link within {{days}} days to accept:\n{{inviteUrl}}\n\nThe link works once. If you do not know them, ignore this email.",
+  "variables": ["inviteUrl", "tenantName", "days"]
+}

@@ -95,7 +95,8 @@ public class PlatformNotificationAutoConfiguration {
                     NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_REVOKED,
                     NotificationTemplateKeys.PLATFORM_ADMIN_NOTICE_ADMINISTRATOR_ADDED,
                     NotificationTemplateKeys.TENANT_OWNER_INVITATION_INITIAL,
-                    NotificationTemplateKeys.TENANT_OWNER_SETUP_INITIAL));
+                    NotificationTemplateKeys.TENANT_OWNER_SETUP_INITIAL,
+                    NotificationTemplateKeys.TENANT_MEMBER_INVITATION));
         }
     }
 }

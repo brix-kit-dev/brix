@@ -10,7 +10,11 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 import io.brix.platform.tenant.endpoint.AcceptFirstOwnerInvitationHandler;
+import io.brix.platform.tenant.endpoint.InviteMemberHandler;
+import io.brix.platform.tenant.endpoint.ListMemberInvitationsHandler;
 import io.brix.platform.tenant.endpoint.ListTenantMembersHandler;
+import io.brix.platform.tenant.endpoint.ResendMemberInvitationHandler;
+import io.brix.platform.tenant.endpoint.RevokeMemberInvitationHandler;
 import io.brix.platform.tenant.endpoint.TenantSessionHandler;
 import io.brix.platform.tenant.event.FirstOwnerInviteeSetupCompletedHandler;
 import io.brix.platform.tenant.event.TenantFirstOwnerAcceptedProjectionHandler;
@@ -20,6 +24,7 @@ import io.brix.platform.tenant.repository.PlatformTenantFirstOwnerProjectionRepo
 import io.brix.platform.tenant.repository.TenantMemberRepository;
 import io.brix.platform.tenant.repository.TenantPrincipalRepository;
 import io.brix.platform.tenant.service.JpaFirstOwnerProjectionWriter;
+import io.brix.platform.tenant.service.MemberInvitationService;
 import io.brix.platform.tenant.service.TenantMemberService;
 import io.runtime.sdk.capability.PersistenceCapability;
 import io.runtime.sdk.plugin.BrixHealth;
@@ -38,6 +43,10 @@ public final class PlatformTenantPlugin implements BrixPlugin {
     public static final String ENDPOINT_FIRST_OWNER_ACCEPT = "platform-tenant.first-owner.accept.v1";
     public static final String ENDPOINT_TENANT_SESSION = "platform-tenant.session.v1";
     public static final String ENDPOINT_TENANT_MEMBERS = "platform-tenant.members.list.v1";
+    public static final String ENDPOINT_MEMBER_INVITATIONS = "platform-tenant.member-invitations.list.v1";
+    public static final String ENDPOINT_MEMBER_INVITATION_CREATE = "platform-tenant.member-invitations.create.v1";
+    public static final String ENDPOINT_MEMBER_INVITATION_RESEND = "platform-tenant.member-invitations.resend.v1";
+    public static final String ENDPOINT_MEMBER_INVITATION_REVOKE = "platform-tenant.member-invitations.revoke.v1";
     public static final String HANDLER_FIRST_OWNER_INVITEE_SETUP = "first-owner-invitee-setup.v1";
     public static final String HANDLER_FIRST_OWNER_PROJECTION = "tenant-first-owner-projection.v1";
     /** The handler of the typed query {@code platform-tenant.tenant-reference} (multi-tenant T-7). */
@@ -54,6 +63,14 @@ public final class PlatformTenantPlugin implements BrixPlugin {
         bootstrap.bindEndpointHandlerFactory(ENDPOINT_TENANT_SESSION, context -> new TenantSessionHandler());
         bootstrap.bindEndpointHandlerFactory(ENDPOINT_TENANT_MEMBERS,
             context -> new ListTenantMembersHandler(context.require(TenantMemberService.class)));
+        bootstrap.bindEndpointHandlerFactory(ENDPOINT_MEMBER_INVITATIONS,
+            context -> new ListMemberInvitationsHandler(context.require(MemberInvitationService.class)));
+        bootstrap.bindEndpointHandlerFactory(ENDPOINT_MEMBER_INVITATION_CREATE,
+            context -> new InviteMemberHandler(context.require(MemberInvitationService.class)));
+        bootstrap.bindEndpointHandlerFactory(ENDPOINT_MEMBER_INVITATION_RESEND,
+            context -> new ResendMemberInvitationHandler(context.require(MemberInvitationService.class)));
+        bootstrap.bindEndpointHandlerFactory(ENDPOINT_MEMBER_INVITATION_REVOKE,
+            context -> new RevokeMemberInvitationHandler(context.require(MemberInvitationService.class)));
         bootstrap.bindEventHandlerFactory(
             HANDLER_FIRST_OWNER_INVITEE_SETUP,
             context -> new FirstOwnerInviteeSetupCompletedHandler(tenantAdministrationOf(context)));

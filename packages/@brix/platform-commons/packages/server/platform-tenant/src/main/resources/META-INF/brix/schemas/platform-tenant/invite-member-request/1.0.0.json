@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-tenant/invite-member-request/1.0.0",
+  "title": "Invite somebody to the caller's tenant",
+  "description": "The address is the plain one, as a browser's e-mail field takes it: the mail library reads more as the same mailbox, and the tenant compares the text.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["email", "role"],
+  "properties": {
+    "email": {
+      "type": "string",
+      "maxLength": 254,
+      "pattern": "^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(\\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$",
+      "x-brix-classification": "personal"
+    },
+    "role": {
+      "enum": ["OWNER", "ADMIN", "MEMBER"],
+      "description": "What they become. Only whoever holds tenant:owner:transfer makes somebody an owner."
+    }
+  }
+}

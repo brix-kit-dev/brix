@@ -9,17 +9,18 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 
 import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability.IdentitySetupException;
 import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability.IdentitySetupException.Code;
 
-/** Root BRX-RS-CAP-019: an implementation from before the addresses were asked for all at once answers them, too. */
+/** Root BRX-RS-CAP-019: an implementation from before the tenant owner asked who is in a tenant goes on working. */
 class FirstOwnerInviteeIdentitySetupCapabilityTest {
 
     @Test
-    void anOlderImplementationIsAskedForOneAddressAfterTheOther() {
+    void anOlderImplementationIsAskedForOneAddressAfterTheOtherAndKnowsNobodyByTheirs() {
         FirstOwnerInviteeIdentitySetupCapability older = new FirstOwnerInviteeIdentitySetupCapability() {
             @Override
             public boolean sendSetupIfRequired(Long tenantId, String inviteeEmail, String operator, String locale) {
@@ -45,5 +46,6 @@ class FirstOwnerInviteeIdentitySetupCapabilityTest {
 
         assertEquals(Map.of(7L, "7@example.test", 8L, "8@example.test"),
             older.findIdentityEmails(List.of(7L, 404L, 8L, 9L)), "whomever it refuses is left out");
+        assertEquals(Optional.empty(), older.findIdentityId("7@example.test"));
     }
 }

@@ -58,6 +58,13 @@ class ManagedTemplatesTest {
         }
     }
 
+    /** What the tenant owner names when a tenant's staff invites somebody. */
+    @Test
+    void theInvitationSaysWhoInvitesAndHowLongTheLinkWorks() {
+        assertEquals(Set.of("inviteUrl", "tenantName", "days"),
+                variables(NotificationTemplateKeys.TENANT_MEMBER_INVITATION, "zh-CN"));
+    }
+
     /** What the identity Owner names when it tells an administrator something. */
     @Test
     void theNoticesTakeWhatTheirSenderKnows() {
