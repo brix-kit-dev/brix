@@ -60,7 +60,7 @@ export function AppHeader({
   compact = false,
 }: AppHeaderProps): ReactNode {
   const { tokens } = useTheme();
-  const { Avatar, Button, Icon, Popover } = useUI();
+  const { Avatar, Button, Icon, Popover, Tooltip } = useUI();
   const [accountOpen, setAccountOpen] = useState(false);
   const primaryColor = branding?.primaryColor ?? tokens.colors.brand.primary;
   // A finger needs more room than a mouse.
@@ -91,20 +91,22 @@ export function AppHeader({
           `0 8px 24px ${withAlpha(tokens.colors.text.primary, 0.04)}`,
       }}
     >
-      <Button
-        variant="secondary"
-        onClick={onToggleSidebar}
-        style={{
-          width: controlSize,
-          minWidth: controlSize,
-          height: controlSize,
-          padding: 0,
-          borderColor: controlBorder,
-          borderRadius: `calc(${tokens.shape.lg} + ${tokens.space.xs})`,
-        }}
-      >
-        <Icon name={compact || sidebarCollapsed ? 'menu' : 'close'} size="small" aria-label={toggleName} />
-      </Button>
+      <Tooltip title={toggleName} placement="bottom">
+        <Button
+          variant="secondary"
+          onClick={onToggleSidebar}
+          style={{
+            width: controlSize,
+            minWidth: controlSize,
+            height: controlSize,
+            padding: 0,
+            borderColor: controlBorder,
+            borderRadius: `calc(${tokens.shape.lg} + ${tokens.space.xs})`,
+          }}
+        >
+          <Icon name={compact || sidebarCollapsed ? 'menu' : 'close'} size="small" aria-label={toggleName} />
+        </Button>
+      </Tooltip>
 
       <Popover
         trigger="click"

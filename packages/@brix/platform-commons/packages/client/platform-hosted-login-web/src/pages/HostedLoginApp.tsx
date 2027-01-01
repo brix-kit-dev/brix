@@ -30,10 +30,9 @@ export interface HostedLoginAppProps {
 }
 
 /** On top of the password field, at its end. */
+const PASSWORD_TOGGLE_PLACE: CSSProperties = { position: 'absolute', right: 10, top: 6 };
+
 const PASSWORD_TOGGLE_STYLE: CSSProperties = {
-  position: 'absolute',
-  right: 10,
-  top: 6,
   width: 36,
   minWidth: 36,
   height: 36,
@@ -146,7 +145,7 @@ function SelectTenantStep({ model }: { readonly model: HostedLoginViewModel }) {
 }
 
 function CredentialStep({ model }: { readonly model: HostedLoginViewModel }) {
-  const { Stack, Typography, Input, Button, Alert, Icon } = useUI();
+  const { Stack, Typography, Input, Button, Alert, Icon, Tooltip } = useUI();
   const { t } = useI18n(HOSTED_LOGIN_NAMESPACE);
   const [value, setValue] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -217,14 +216,18 @@ function CredentialStep({ model }: { readonly model: HostedLoginViewModel }) {
             onKeyDown={onKeyDown}
           />
           {step === 'password' ? (
-            <Button
-              variant="text"
-              disabled={model.submitting}
-              onClick={() => setShowPassword((shown) => !shown)}
-              style={PASSWORD_TOGGLE_STYLE}
-            >
-              <Icon name={showPassword ? 'visibility_off' : 'visibility'} size={22} aria-label={toggleLabel} />
-            </Button>
+            <div style={PASSWORD_TOGGLE_PLACE}>
+              <Tooltip title={toggleLabel}>
+                <Button
+                  variant="text"
+                  disabled={model.submitting}
+                  onClick={() => setShowPassword((shown) => !shown)}
+                  style={PASSWORD_TOGGLE_STYLE}
+                >
+                  <Icon name={showPassword ? 'visibility_off' : 'visibility'} size={22} aria-label={toggleLabel} />
+                </Button>
+              </Tooltip>
+            </div>
           ) : null}
         </div>
         <Button variant="primary" fullWidth loading={model.submitting} disabled={!value.trim()}

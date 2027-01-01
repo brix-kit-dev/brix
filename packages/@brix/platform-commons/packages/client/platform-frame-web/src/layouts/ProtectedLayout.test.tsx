@@ -98,8 +98,10 @@ describe('ProtectedLayout on a computer', () => {
     expect(screen.queryByRole('button', { name: 'One tenant' })).toBeNull();
   });
 
-  it('leaves the icons of the menu when somebody collapses it', () => {
+  it('leaves the icons of the menu when somebody collapses it', async () => {
     show();
+    fireEvent.mouseOver(screen.getByRole('button', { name: 'Collapse menu' }));
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Collapse menu');
     fireEvent.click(screen.getByRole('button', { name: 'Collapse menu' }));
     expect(screen.getByRole('complementary').style.width).toBe('80px');
     expect(screen.getByRole('button', { name: 'Home' })).toBeTruthy();

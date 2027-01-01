@@ -272,6 +272,13 @@ export function createMuiTheme(tokens: ThemeTokens, mode: 'light' | 'dark'): The
           },
         },
       },
+      // Below every dialog, drawer, popover and list. One that closes is on the page until its animation ends, and the
+      // second press of a double click would do once more what the first one has done.
+      MuiModal: {
+        styleOverrides: {
+          root: { variants: [{ props: { open: false }, style: { pointerEvents: 'none' } }] },
+        },
+      },
       MuiDialog: {
         styleOverrides: {
           paper: {

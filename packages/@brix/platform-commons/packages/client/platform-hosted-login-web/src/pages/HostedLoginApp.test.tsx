@@ -314,6 +314,8 @@ describe('HostedLoginApp', () => {
     const field = await screen.findByLabelText('Password', { exact: false });
     expect((field as HTMLInputElement).type).toBe('password');
 
+    fireEvent.mouseOver(screen.getByRole('button', { name: 'Show' }));
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Show');
     fireEvent.click(screen.getByRole('button', { name: 'Show' }));
     expect((screen.getByLabelText('Password', { exact: false }) as HTMLInputElement).type).toBe('text');
     expect(screen.getByRole('button', { name: 'Hide' })).toBeTruthy();

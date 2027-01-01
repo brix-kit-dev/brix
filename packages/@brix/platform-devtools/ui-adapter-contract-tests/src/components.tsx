@@ -173,6 +173,8 @@ export function componentCases(): ContractCase[] {
         const { violations } = await axe.run(document.body, {
           rules: Object.fromEntries(NOT_OF_A_COMPONENT.map((rule) => [rule, { enabled: false }])),
         });
+        // A test page has no layout: axe gives up halfway and leaves its own rule behind, for every later case too.
+        document.querySelectorAll('style').forEach((one) => one.textContent === '* { pointer-events: all }' && one.remove());
         expect(violations.map(({ id, nodes }) => `${id}: ${nodes.map((node) => node.html.slice(0, 120)).join(' | ')}`).join('\n')).toBe('');
       },
     }];

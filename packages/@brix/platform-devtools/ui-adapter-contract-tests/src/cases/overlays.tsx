@@ -18,7 +18,7 @@ import type { UIAdapter } from '@brix-sdk/runtime-sdk-api-web';
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { useState, type ReactNode } from 'react';
 import { expect, vi } from 'vitest';
-import { click, description, dragOut, goes, isShown, press, referred, settle, show, tabTo, type ContractCase } from '../harness';
+import { click, description, dragOut, goes, isShown, press, referred, settle, show, takesPress, tabTo, type ContractCase } from '../harness';
 
 /** Long enough for the library's own animation of opening and closing. */
 const ANIMATION = 400;
@@ -153,6 +153,17 @@ const sharedCases: readonly ContractCase[] = OVERLAYS.flatMap(({ member, draw })
       press('Escape');
       pressBeside('Create');
       expect(close).not.toHaveBeenCalled();
+    },
+  },
+  {
+    // The second press of a double click would do once more what the first one has done.
+    name: `${member}: takes no press any more while it closes`,
+    run: async (ui) => {
+      const page = show(ui, draw(ui, { open: true, title: 'Create', onClose: vi.fn() }, 'Content'));
+      await settle(ANIMATION);
+      expect(takesPress(screen.queryByText('Content'))).toBe(true);
+      page.rerender(draw(ui, { open: false, title: 'Create', onClose: vi.fn() }, 'Content'));
+      expect(takesPress(screen.queryByText('Content'))).toBe(false);
     },
   },
   {
@@ -340,6 +351,26 @@ const smallCases: readonly ContractCase[] = [
       click(screen.getByRole('button', { name: 'Delete' }));
       await settle();
       expect(screen.queryByText('Delete it?')).toBeNull();
+    },
+  },
+  {
+    name: 'Popover and Popconfirm: take no press any more while they close',
+    run: async (ui) => {
+      const popover = (open: boolean) => <ui.Popover open={open} trigger="click" content="All is well"><button type="button">More</button></ui.Popover>;
+      const page = show(ui, popover(true));
+      await settle(ANIMATION);
+      expect(takesPress(screen.queryByText('All is well'))).toBe(true);
+      page.rerender(popover(false));
+      expect(takesPress(screen.queryByText('All is well'))).toBe(false);
+      await settle(ANIMATION);
+      page.rerender(<ui.Popconfirm title="Delete it?" okText="Yes"><button type="button">Delete</button></ui.Popconfirm>);
+      click(screen.getByRole('button', { name: 'Delete' }));
+      await settle(ANIMATION);
+      const yes = screen.getByRole('button', { name: 'Yes' });
+      expect(takesPress(yes)).toBe(true);
+      click(yes);
+      await settle();
+      expect(takesPress(yes.isConnected ? yes : null)).toBe(false);
     },
   },
   {

@@ -122,6 +122,11 @@ export function isShown(element: Element | null): boolean {
   return element !== null && element.isConnected;
 }
 
+/** Whether a mouse or a finger still reaches the element: it does not when it is gone or lets every press through. */
+export function takesPress(element: Element | null): boolean {
+  return element !== null && window.getComputedStyle(element).pointerEvents !== 'none';
+}
+
 /** Waits until the element is gone or hidden: its animation ends later on a busy machine. */
 export async function goes(find: () => Element | null): Promise<void> {
   const end = Date.now() + 3000;
