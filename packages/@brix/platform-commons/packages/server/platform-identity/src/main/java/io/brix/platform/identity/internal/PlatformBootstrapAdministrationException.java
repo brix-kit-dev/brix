@@ -36,6 +36,8 @@ public final class PlatformBootstrapAdministrationException extends BrixExceptio
          * none. The answer does not tell these apart.
          */
         BOOTSTRAP_SETUP_CODE_INVALID("platform-identity.bootstrap_setup_code_invalid", ErrorCategory.INVALID),
+        /** The time in which the setup code opens a session is over: it begins again when the host starts again. */
+        BOOTSTRAP_SETUP_CODE_EXPIRED("platform-identity.bootstrap_setup_code_expired", ErrorCategory.CONFLICT),
         /**
          * The bootstrap session is not the one opened last, or it is spent or expired: the caller opens a new one.
          */

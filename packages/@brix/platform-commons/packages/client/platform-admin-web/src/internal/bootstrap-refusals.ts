@@ -12,6 +12,7 @@ const BY_CODE: Readonly<Record<string, I18nTuple>> = {
   BFF_CSRF_REJECTED: TEXTS.refusedSession,
   'platform-identity.bootstrap_session_invalid': TEXTS.refusedSession,
   'platform-identity.bootstrap_setup_code_invalid': TEXTS.refusedCode,
+  'platform-identity.bootstrap_setup_code_expired': TEXTS.refusedLate,
   'platform-identity.bootstrap_email_registered': TEXTS.refusedEmail,
   'platform-identity.bootstrap_closed': TEXTS.refusedOver,
   'platform-identity.bootstrap_disabled': TEXTS.refusedOver,

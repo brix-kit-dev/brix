@@ -68,7 +68,8 @@ internalContracts:
       # 3.0.0 (standard-link queue item 39, 39g, D269): every refusal is a PlatformBootstrapAdministrationException whose
       # code declares its category.
       # 4.0.0 (RFC-013): the session is opened at the identity protocol surface, not through this contract.
-      contractVersion: 4.0.0
+      # 4.1.0: a code for a setup code whose time is over; none is created once the bootstrap was switched off.
+      contractVersion: 4.1.0
       providerId: platform-identity.internal.bootstrap-administration
       owner: platform-identity
       # The bootstrap endpoint that writes through this method has its results replayed: the runtime keeps the result in

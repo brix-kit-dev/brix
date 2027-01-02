@@ -37,8 +37,10 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *   <li>{@code brix.platform.bootstrap.super-admin.enabled} (default {@code false})</li>
  *   <li>{@code brix.platform.bootstrap.super-admin.email} (reserved for operator context; not persisted by bootstrap)</li>
  *   <li>{@code brix.platform.bootstrap.super-admin.username} (default {@code "Super Admin"})</li>
- *   <li>{@code brix.platform.bootstrap.super-admin.setup-code} (required when enabled)</li>
- *   <li>{@code brix.platform.bootstrap.super-admin.setup-code-ttl-seconds} (default {@code 900})</li>
+ *   <li>{@code brix.platform.bootstrap.super-admin.setup-code} (random, of at least 32 characters: with one that is easy
+ *       to guess an enabled host does not start, and without one nobody opens a session)</li>
+ *   <li>{@code brix.platform.bootstrap.super-admin.setup-code-ttl-seconds} (default {@code 900}, at least
+ *       {@code 60}: how long after its start the host takes the code)</li>
  * </ul>
  *
  * @author Brix Platform Team
@@ -59,7 +61,7 @@ public class SuperAdminBootstrapProperties {
     /** One-time setup code used to open the dedicated bootstrap setup session. */
     private String setupCode;
 
-    /** Setup-code TTL in seconds. */
+    /** How long after the start of the host the setup code opens sessions, in seconds. */
     private long setupCodeTtlSeconds = 900L;
 
     /** Bootstrap setup JWT session TTL in seconds. */

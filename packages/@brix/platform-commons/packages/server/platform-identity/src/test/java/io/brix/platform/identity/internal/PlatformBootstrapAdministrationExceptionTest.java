@@ -39,6 +39,7 @@ class PlatformBootstrapAdministrationExceptionTest {
     void eachCodeDeclaresItsCategory() {
         Map<String, ErrorCategory> expected = new LinkedHashMap<>();
         expected.put("platform-identity.bootstrap_setup_code_invalid", ErrorCategory.INVALID);
+        expected.put("platform-identity.bootstrap_setup_code_expired", ErrorCategory.CONFLICT);
         expected.put("platform-identity.bootstrap_session_invalid", ErrorCategory.INVALID);
         expected.put("platform-identity.bootstrap_closed", ErrorCategory.CONFLICT);
         expected.put("platform-identity.bootstrap_disabled", ErrorCategory.CONFLICT);
@@ -79,10 +80,10 @@ class PlatformBootstrapAdministrationExceptionTest {
     }
 
     @Test
-    void theManifestProvidesTheContractAtFourPointZero() {
+    void theManifestProvidesTheContractAtFourPointOne() {
         // RFC-013: the contract no longer opens a session, which its consumer has called, so it is a Major, as D99,
         // D267 and D269 were.
-        assertEquals("4.0.0", PlatformBootstrapAdministration.CONTRACT_VERSION);
+        assertEquals("4.1.0", PlatformBootstrapAdministration.CONTRACT_VERSION);
         PluginManifest manifest = new PluginManifestLoader().loadActiveFromClasspath(PlatformIdentityPlugin.class);
         List<String> provided = manifest.getInternalContracts().getProvides().stream()
             .filter(contract -> PlatformBootstrapAdministration.CONTRACT_ID.equals(contract.getContractId()))

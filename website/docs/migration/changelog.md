@@ -761,6 +761,21 @@ All notable changes to Brix Framework are documented here.
 
 ### 🔄 Changed
 
+- **The setup code of a new installation has to be random, and the host takes it only for a short time** (super-admin
+  BRX-SA-BOOT-003). Whoever has it decides who the first administrator is.
+  - A host with `brix.platform.bootstrap.super-admin.enabled=true` does not start any more when the setup code is easy to
+    guess: shorter than 32 characters, of fewer than 8 different ones, the same piece over and over, with a word of a
+    placeholder such as `change` or `password` in it, or without two of these three: digits, small letters, capital
+    letters. Before you upgrade, take one from `openssl rand -base64 24`, or set `enabled` to `false` when the
+    installation has its administrator. Without a setup code the host starts, and nobody opens a session.
+  - `setup-code-ttl-seconds`, 900 unless set, had no effect. Now it is the time after the host's start in which the code
+    opens a session. Afterwards every code, right or wrong, gets 409 `platform-identity.bootstrap_setup_code_expired`,
+    until the host starts again.
+  - A session that was open when the bootstrap was switched off, or when the setup code was changed, creates no
+    administrator any more: the host looks at both once it has started again.
+  - `setupCodeExpiresAt` in the answer of `GET /api/platform/bootstrap/status` is the time at which this host stops
+    taking the code, as long as the bootstrap is open. It was left from the last session before. The internal contract
+    `brix.internal.platform.bootstrap-administration` is 4.1.0.
 - **MUI 9 in `@brix-sdk/infra-adapter-ui-mui` and `@brix-sdk/shared-runtime-web`.** Both were on MUI 7. To do in a host
   or a plugin that uses MUI itself: move to `^9.6.0` with them, or a page loads two copies. Nothing changes for what takes
   its components from `useUI()`. The adapter keeps the contract where MUI 9 dropped a property (`paragraph` of Typography,
@@ -853,7 +868,7 @@ All notable changes to Brix Framework are documented here.
     counting as one, within the login's throttle window, 15 minutes unless the host sets another, the answer is 429.
   - A refusal is `{"error": "<code>"}` and no longer the runtime's answer with `errorCode`. The codes are those of the
     bootstrap owner, `origin_not_allowed` and `too_many_attempts`. Once the bootstrap is over, a wrong setup code still
-    gets 400, and the right one 409; when it is switched off, every one gets 409.
+    gets 400, and the right one 409, as long as the host takes the code; when it is switched off, every one gets 409.
   - The SDK has `BootstrapSessionCapability`, which `platform-identity` provides for the identity protocol surface. It
     is not for plugins. A host with the identity provider and an identity owner of its own has to provide it. The
     internal contract `brix.internal.platform.bootstrap-administration` is 4.0.0 and opens no session any more.

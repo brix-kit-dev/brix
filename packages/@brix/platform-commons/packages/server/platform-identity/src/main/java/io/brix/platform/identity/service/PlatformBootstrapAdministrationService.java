@@ -6,8 +6,10 @@
  */
 package io.brix.platform.identity.service;
 
+import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 
 import io.brix.platform.audit.api.PlatformAuditActions;
@@ -46,7 +48,7 @@ public class PlatformBootstrapAdministrationService implements PlatformBootstrap
     private static final Logger log = LoggerFactory.getLogger(PlatformBootstrapAdministrationService.class);
     private static final String REPLACED = "Another first administrator was created before this one had set up";
 
-    private final SuperAdminBootstrapProperties properties;
+    private final BootstrapSetupCode setupCode;
     private final BootstrapStateRepository bootstrapStateRepository;
     private final IdentityRepository identityRepository;
     private final PlatformAdminRepository platformAdminRepository;
@@ -69,7 +71,7 @@ public class PlatformBootstrapAdministrationService implements PlatformBootstrap
             IdGenerator idGenerator,
             Optional<NotificationCapability> notificationCapability,
             IdentityAuditFacts auditFacts) {
-        this.properties = properties;
+        this.setupCode = new BootstrapSetupCode(properties, Clock.systemDefaultZone());
         this.bootstrapStateRepository = bootstrapStateRepository;
         this.identityRepository = identityRepository;
         this.platformAdminRepository = platformAdminRepository;
@@ -84,25 +86,30 @@ public class PlatformBootstrapAdministrationService implements PlatformBootstrap
     public BootstrapStatusView status() {
         BootstrapState state = bootstrapStateRepository.findById(BootstrapState.SINGLETON_ID)
                 .orElse(null);
-        boolean open = properties.isEnabled()
-                && bootstrapConfigured()
+        boolean open = setupCode.isEnabled()
+                && setupCode.isConfigured()
                 && (state == null || !state.isCompleted())
                 && platformAdminRepository.countCompletedFormalSuperAdmins() == 0;
         return new BootstrapStatusView(
                 open,
-                state == null ? null : state.getSetupCodeExpiresAt(),
+                open ? setupCode.expiresAt() : null,
                 state == null ? null : state.getCompletedAt());
     }
 
     @Override
     public PlatformAdminCreationView createFirstAdmin(CreateFirstPlatformAdminCommand command) {
+        // Whoever switches the bootstrap off, or takes another setup code, ends the session that was open meanwhile.
+        if (!setupCode.isEnabled()) {
+            throw new PlatformBootstrapAdministrationException(Code.BOOTSTRAP_DISABLED);
+        }
         BootstrapState state = lockSingleton();
         if (state.isCompleted() || platformAdminRepository.countCompletedFormalSuperAdmins() > 0) {
             throw new PlatformBootstrapAdministrationException(Code.BOOTSTRAP_CLOSED);
         }
         // The runtime verified the session's token (point 10b-7a); under the singleton's lock this checks that it is
         // the session opened last, unused and unexpired, and the same transaction spends it below.
-        if (!state.isBootstrapSessionUsable(command.bootstrapSessionId(), OffsetDateTime.now())) {
+        if (!state.isBootstrapSessionUsable(command.bootstrapSessionId(), OffsetDateTime.now())
+                || !Objects.equals(state.getSetupCodeHash(), setupCode.hash())) {
             throw new PlatformBootstrapAdministrationException(Code.BOOTSTRAP_SESSION_INVALID);
         }
         if (identityRepository.existsByEmail(command.email())) {
@@ -159,9 +166,5 @@ public class PlatformBootstrapAdministrationService implements PlatformBootstrap
     private BootstrapState lockSingleton() {
         return bootstrapStateRepository.findByIdForUpdate(BootstrapState.SINGLETON_ID)
                 .orElseThrow(() -> new IllegalStateException("bootstrap state singleton is missing"));
-    }
-
-    private boolean bootstrapConfigured() {
-        return properties.getSetupCode() != null && !properties.getSetupCode().isBlank();
     }
 }

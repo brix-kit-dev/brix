@@ -28,8 +28,9 @@ public interface BootstrapSessionCapability {
      * @param clientIp  source address for the audit record, may be {@code null}
      * @return the session
      * @throws BrixException when there is none, with a stable code: of the category {@code INVALID} only when it is not
-     *     the installation's setup code, of {@code CONFLICT} when the bootstrap is not enabled, or when it is over and
-     *     the code is right, and of another category when it could not be judged or this host cannot sign the token
+     *     the installation's setup code, of {@code CONFLICT} when the bootstrap is not enabled, when the time in which
+     *     the installation takes its setup code is over, or when the bootstrap is over and the code is right, and of
+     *     another category when it could not be judged or this host cannot sign the token
      */
     BootstrapSession open(String setupCode, String clientIp);
 

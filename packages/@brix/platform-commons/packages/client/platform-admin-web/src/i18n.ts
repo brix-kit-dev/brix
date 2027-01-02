@@ -62,6 +62,10 @@ export const I18N_KEYS = Object.freeze({
       'bootstrap.refusedCode',
       'This is not the setup code of this installation. Ask whoever runs the server for it.',
     ],
+    refusedLate: [
+      'bootstrap.refusedLate',
+      'The setup code works only for a short time after the server has started. Ask whoever runs the server to start the server again, then submit this form at once.',
+    ],
     refusedAddress: [
       'bootstrap.refusedAddress',
       'This page works only at the address that the server is configured with. Ask whoever runs the server, and open it there.',

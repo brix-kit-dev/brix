@@ -2,7 +2,9 @@ package io.brix.platform.identity.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -36,10 +38,13 @@ import io.brix.platform.identity.repository.BootstrapStateRepository;
 import io.brix.platform.identity.repository.IdentityRepository;
 import io.brix.platform.identity.repository.PlatformAdminRepository;
 import io.brix.platform.identity.repository.SetupTokenRepository;
+import io.brix.platform.identity.security.SecretHashing;
 import io.runtime.sdk.capability.NotificationCapability;
 
 @ExtendWith(MockitoExtension.class)
 class PlatformBootstrapAdministrationServiceTest {
+
+    private static final String CODE = "9f86d081884c7d659a2feaa0c55ad015";
 
     @Mock
     private BootstrapStateRepository bootstrapStateRepository;
@@ -61,7 +66,7 @@ class PlatformBootstrapAdministrationServiceTest {
     void setUp() {
         properties = new SuperAdminBootstrapProperties();
         properties.setEnabled(true);
-        properties.setSetupCode("setup-code");
+        properties.setSetupCode(CODE);
     }
 
     @Test
@@ -80,9 +85,26 @@ class PlatformBootstrapAdministrationServiceTest {
         assertEquals(List.of(), audit.facts());
     }
 
+    /** The code is good again after each start, whatever time the session before the start has left behind. */
+    @Test
+    void theStatusSaysHowLongThisHostTakesTheSetupCode() {
+        BootstrapState before = openedWithTheSetupCode();
+        before.setSetupCodeExpiresAt(OffsetDateTime.now().minusHours(1));
+        when(bootstrapStateRepository.findById(BootstrapState.SINGLETON_ID)).thenReturn(Optional.of(before));
+        when(platformAdminRepository.countCompletedFormalSuperAdmins()).thenReturn(0L);
+
+        OffsetDateTime until = service(Optional.empty()).status().setupCodeExpiresAt();
+
+        assertTrue(until.isAfter(OffsetDateTime.now().plusMinutes(14)), until.toString());
+        assertTrue(until.isBefore(OffsetDateTime.now().plusMinutes(16)), until.toString());
+
+        before.complete(7L);
+        assertNull(service(Optional.empty()).status().setupCodeExpiresAt());
+    }
+
     @Test
     void createFirstAdminFlushesIdentityAndAdminBeforeIssuingSetupToken() {
-        BootstrapState state = new BootstrapState();
+        BootstrapState state = openedWithTheSetupCode();
         state.activateSession("session-jti", OffsetDateTime.now().plusMinutes(5));
 
         NotificationCapability notification = mock(NotificationCapability.class);
@@ -152,13 +174,13 @@ class PlatformBootstrapAdministrationServiceTest {
         PlatformBootstrapAdministrationService service = service(Optional.of(mock(NotificationCapability.class)));
         when(platformAdminRepository.countCompletedFormalSuperAdmins()).thenReturn(0L);
 
-        BootstrapState replaced = new BootstrapState();
+        BootstrapState replaced = openedWithTheSetupCode();
         replaced.activateSession("older-session", OffsetDateTime.now().plusMinutes(5));
         replaced.activateSession("newer-session", OffsetDateTime.now().plusMinutes(5));
-        BootstrapState spent = new BootstrapState();
+        BootstrapState spent = openedWithTheSetupCode();
         spent.activateSession("spent-session", OffsetDateTime.now().plusMinutes(5));
         spent.consumeSession();
-        BootstrapState expired = new BootstrapState();
+        BootstrapState expired = openedWithTheSetupCode();
         expired.activateSession("expired-session", OffsetDateTime.now().minusSeconds(1));
         when(bootstrapStateRepository.findByIdForUpdate(BootstrapState.SINGLETON_ID))
                 .thenReturn(Optional.of(replaced), Optional.of(spent), Optional.of(expired));
@@ -177,6 +199,12 @@ class PlatformBootstrapAdministrationServiceTest {
         verify(setupTokenRepository, never()).save(any(SetupToken.class));
         verify(bootstrapStateRepository, never()).save(any(BootstrapState.class));
         assertEquals(List.of(), audit.facts());
+    }
+
+    private static BootstrapState openedWithTheSetupCode() {
+        BootstrapState state = new BootstrapState();
+        state.openSetupCode(SecretHashing.sha256Base64Url(CODE), OffsetDateTime.now().plusMinutes(15));
+        return state;
     }
 
     private PlatformSetupLinks links(NotificationCapability notification) {

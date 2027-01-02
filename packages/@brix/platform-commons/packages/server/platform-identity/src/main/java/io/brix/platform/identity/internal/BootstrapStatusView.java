@@ -12,7 +12,7 @@ import java.time.OffsetDateTime;
  * Public bootstrap status view without setup-code or token material.
  *
  * @param open whether Stage A is open
- * @param setupCodeExpiresAt setup-code expiry when available
+ * @param setupCodeExpiresAt when this host stops taking the setup code, or null when the bootstrap is not open
  * @param completedAt Stage B completion time
  */
 public record BootstrapStatusView(

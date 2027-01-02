@@ -93,14 +93,6 @@ public class BootstrapState {
         return completedAt != null;
     }
 
-    public boolean isSetupCodeUsable(OffsetDateTime now) {
-        return !isCompleted()
-                && setupCodeHash != null
-                && setupCodeUsedAt == null
-                && setupCodeExpiresAt != null
-                && now.isBefore(setupCodeExpiresAt);
-    }
-
     public boolean isBootstrapSessionUsable(String jti, OffsetDateTime now) {
         return !isCompleted()
                 && jti != null

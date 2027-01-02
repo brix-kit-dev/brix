@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -42,6 +43,7 @@ import io.brix.platform.identity.repository.BootstrapStateRepository;
 import io.brix.platform.identity.repository.IdentityRepository;
 import io.brix.platform.identity.repository.PlatformAdminRepository;
 import io.brix.platform.identity.repository.SetupTokenRepository;
+import io.brix.platform.identity.security.SecretHashing;
 import io.runtime.sdk.capability.NotificationCapability;
 
 /**
@@ -53,6 +55,7 @@ import io.runtime.sdk.capability.NotificationCapability;
 @ExtendWith(MockitoExtension.class)
 class PlatformBootstrapAdministrationRefusalsTest {
 
+    private static final String CODE = "9f86d081884c7d659a2feaa0c55ad015";
     private static final String EMAIL = "owner@example.invalid";
 
     @Mock
@@ -76,7 +79,7 @@ class PlatformBootstrapAdministrationRefusalsTest {
     void setUp() {
         properties = new SuperAdminBootstrapProperties();
         properties.setEnabled(true);
-        properties.setSetupCode("setup-code");
+        properties.setSetupCode(CODE);
     }
 
     @Test
@@ -85,6 +88,26 @@ class PlatformBootstrapAdministrationRefusalsTest {
                 .thenReturn(Optional.of(completed()));
 
         assertRefused(Code.BOOTSTRAP_CLOSED, () -> service().createFirstAdmin(firstAdmin()));
+    }
+
+    /** Whoever switches the bootstrap off, and starts the host again, has ended the session that was open. */
+    @Test
+    void aBootstrapThatWasSwitchedOffMeanwhileCreatesNoAdministrator() {
+        properties.setEnabled(false);
+        lenient().when(bootstrapStateRepository.findByIdForUpdate(BootstrapState.SINGLETON_ID))
+                .thenReturn(Optional.of(usableSession()));
+
+        assertRefused(Code.BOOTSTRAP_DISABLED, () -> service().createFirstAdmin(firstAdmin()));
+    }
+
+    @Test
+    void aSessionOfAnotherSetupCodeCreatesNoAdministrator() {
+        properties.setSetupCode("3q2+7wABAgMEBQYHCAkKCwwNDg8QERIT");
+        when(bootstrapStateRepository.findByIdForUpdate(BootstrapState.SINGLETON_ID))
+                .thenReturn(Optional.of(usableSession()));
+        when(platformAdminRepository.countCompletedFormalSuperAdmins()).thenReturn(0L);
+
+        assertRefused(Code.BOOTSTRAP_SESSION_INVALID, () -> service().createFirstAdmin(firstAdmin()));
     }
 
     @Test
@@ -150,6 +173,7 @@ class PlatformBootstrapAdministrationRefusalsTest {
 
     private static BootstrapState usableSession() {
         BootstrapState state = new BootstrapState();
+        state.openSetupCode(SecretHashing.sha256Base64Url(CODE), OffsetDateTime.now().plusMinutes(15));
         state.activateSession("session-jti", OffsetDateTime.now().plusMinutes(5));
         return state;
     }

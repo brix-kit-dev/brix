@@ -86,6 +86,7 @@ import io.runtime.sdk.capability.UnitOfWork;
 class FirstAdministratorTest {
 
     private static final IdentityPostgres DATABASE = new IdentityPostgres();
+    private static final String CODE = "9f86d081884c7d659a2feaa0c55ad015";
     private static final String ADDRESS = "203.0.113.9";
     private static final String PAGE = "https://id.example.test/auth/platform/setup";
     private static final String WRONG = "wrong@example.invalid";
@@ -152,7 +153,7 @@ class FirstAdministratorTest {
         when(issuer.issueBootstrapSetupToken(any())).thenReturn("token");
         SuperAdminBootstrapProperties properties = new SuperAdminBootstrapProperties();
         properties.setEnabled(true);
-        properties.setSetupCode("setup-code");
+        properties.setSetupCode(CODE);
         bootstrapping = new PlatformBootstrapAdministrationService(properties, bootstrap, identities, administrators,
             links, mail, ids, Optional.of(this::mail), audit.publisher());
         sessions = new BootstrapSessions(properties, bootstrap, administrators, Optional.of(issuer), audit.publisher(),
@@ -302,7 +303,7 @@ class FirstAdministratorTest {
 
     /** Creates a first administrator under a session of its own, which is open already when this returns. */
     private Callable<String> create(String email) throws SQLException {
-        sessions.open("setup-code", null);
+        sessions.open(CODE, null);
         String session = DATABASE.query("SELECT bootstrap_session_jti FROM sys_bootstrap_state");
         return () -> {
             try {

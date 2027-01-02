@@ -45,6 +45,7 @@ afterEach(() => {
 describe('PlatformBootstrapPage', () => {
   it.each([
     [400, { error: 'platform-identity.bootstrap_setup_code_invalid' }, /not the setup code/],
+    [409, { error: 'platform-identity.bootstrap_setup_code_expired' }, /start the server again/],
     [403, { error: 'origin_not_allowed' }, /open it there/],
     [429, { error: 'too_many_attempts' }, /15 minutes/],
     [429, { error: 'too_many_requests' }, /Wait/],

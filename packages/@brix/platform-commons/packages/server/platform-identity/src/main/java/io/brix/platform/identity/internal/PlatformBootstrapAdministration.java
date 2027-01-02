@@ -28,8 +28,10 @@ public interface PlatformBootstrapAdministration {
      * 39g, D269): every refusal is a {@link PlatformBootstrapAdministrationException} whose code declares its category
      * and is named {@code platform-identity.<reason>}; they were {@code IllegalArgumentException}s and
      * {@code IllegalStateException}s. 4.0.0 (Major, RFC-013): the contract opens no session any more.
+     * 4.1.0: the codes know a setup code whose time is over, and no administrator is created once the bootstrap was
+     * switched off.
      */
-    String CONTRACT_VERSION = "4.0.0";
+    String CONTRACT_VERSION = "4.1.0";
 
     /** What a bootstrap session may do, and so what its token carries (super-admin {@code BRX-SA-BOOT-004}). */
     List<String> SESSION_PERMISSIONS = List.of("bootstrap:status", "bootstrap:create-first-admin");
@@ -46,9 +48,9 @@ public interface PlatformBootstrapAdministration {
      *
      * @param command creation command naming the runtime-verified bootstrap session
      * @return non-sensitive creation result
-     * @throws PlatformBootstrapAdministrationException {@code bootstrap_closed}, {@code bootstrap_session_invalid},
-     *     {@code bootstrap_email_registered}, {@code notification_provider_missing} or
-     *     {@code setup_base_url_not_configured}
+     * @throws PlatformBootstrapAdministrationException {@code bootstrap_disabled}, {@code bootstrap_closed},
+     *     {@code bootstrap_session_invalid}, {@code bootstrap_email_registered},
+     *     {@code notification_provider_missing} or {@code setup_base_url_not_configured}
      */
     PlatformAdminCreationView createFirstAdmin(CreateFirstPlatformAdminCommand command);
 }

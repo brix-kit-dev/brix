@@ -664,7 +664,9 @@ a mail brings that person the link to register a passkey. For that the host need
 - `brix.identity.platform-admin-setup.setup-base-url`, the address of that page: the issuer and `/auth/platform/setup`.
   With none, or with one of another form, the host logs a warning at its start. It does not notice a wrong name;
 - `brix.platform.bootstrap.super-admin.enabled: true`, and as `brix.platform.bootstrap.super-admin.setup-code` a long
-  random secret, made for this installation. Whoever has it decides who the first administrator is. Afterwards set
+  random secret, made for this installation (`openssl rand -base64 24`). Whoever has it decides who the first
+  administrator is. So the host does not start with one that is easy to guess, and takes it only in the first 15 minutes
+  after its start (`setup-code-ttl-seconds`). Afterwards set
   `brix.platform.bootstrap.super-admin.enabled` to `false` and take the secret out of the configuration.
 
 The runbook `docs/ops/super-admin-bootstrap.md` has the steps, and what to do when the mail does not come, the address
