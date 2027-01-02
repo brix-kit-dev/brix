@@ -153,7 +153,7 @@ const BASE_RESTRICTED_IMPORT_PATTERNS = [
   },
   {
     group: ['ioredis', 'redis', 'redis-client'],
-    message: '[Red Line 2] Direct use of Redis clients is prohibited. Use PluginStateCapability for state management.'
+    message: '[Red Line 2] Direct use of Redis clients is prohibited. Keep the state of a page in React state, and store what must last on the server, through a Repository.'
   },
   {
     group: ['amqplib', 'amqp-connection-manager', 'rhea'],
@@ -181,8 +181,8 @@ const BASE_RESTRICTED_IMPORT_PATHS = [
  * Base red line globals - prohibited global variables
  */
 const BASE_RESTRICTED_GLOBALS = [
-  { name: 'localStorage', message: '[Red Line 6] Direct use of localStorage is prohibited. Use StateCapability for state management.' },
-  { name: 'sessionStorage', message: '[Red Line 6] Direct use of sessionStorage is prohibited. Use StateCapability for state management.' },
+  { name: 'localStorage', message: '[Red Line 6] Direct use of localStorage is prohibited. Keep the state of a page in React state, and store what must last on the server, through a Repository.' },
+  { name: 'sessionStorage', message: '[Red Line 6] Direct use of sessionStorage is prohibited. Keep the state of a page in React state, and store what must last on the server, through a Repository.' },
   { name: 'fetch', message: '[Red Line 3] Direct use of fetch is prohibited. Use HttpCapability for requests. If Shell layer exemption is needed, add eslint-disable comment with justification.' }
 ];
 
@@ -309,16 +309,16 @@ const REPOSITORIES_LAYER_FILES = ['**/repositories/**/*.ts', '**/repositories/**
 
 const REPOSITORIES_LAYER_GLOBALS = [
     { name: 'fetch', message: '[Layer Violation] repositories/ must access APIs through HttpCapability factory. Direct use of fetch is prohibited.' },
-    { name: 'localStorage', message: '[Red Line 6] Direct use of localStorage is prohibited. Use StateCapability for state management.' },
-    { name: 'sessionStorage', message: '[Red Line 6] Direct use of sessionStorage is prohibited. Use StateCapability for state management.' }
+    { name: 'localStorage', message: '[Red Line 6] Direct use of localStorage is prohibited. Keep the state of a page in React state, and store what must last on the server, through a Repository.' },
+    { name: 'sessionStorage', message: '[Red Line 6] Direct use of sessionStorage is prohibited. Keep the state of a page in React state, and store what must last on the server, through a Repository.' }
 ];
 
 const HOOKS_LAYER_FILES = ['**/hooks/**/*.ts', '**/hooks/**/*.tsx'];
 
 const HOOKS_LAYER_GLOBALS = [
     { name: 'fetch', message: '[Layer Violation] hooks/ must not use fetch directly. Call repositories/ layer instead.' },
-    { name: 'localStorage', message: '[Red Line 6] Direct use of localStorage is prohibited. Use StateCapability for state management.' },
-    { name: 'sessionStorage', message: '[Red Line 6] Direct use of sessionStorage is prohibited. Use StateCapability for state management.' }
+    { name: 'localStorage', message: '[Red Line 6] Direct use of localStorage is prohibited. Keep the state of a page in React state, and store what must last on the server, through a Repository.' },
+    { name: 'sessionStorage', message: '[Red Line 6] Direct use of sessionStorage is prohibited. Keep the state of a page in React state, and store what must last on the server, through a Repository.' }
 ];
 
 const COMPONENTS_LAYER_FILES = ['**/components/**/*.ts', '**/components/**/*.tsx'];

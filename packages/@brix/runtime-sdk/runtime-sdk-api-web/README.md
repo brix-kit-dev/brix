@@ -32,9 +32,7 @@ The SDK provides contracts for the following runtime capabilities:
 |------------|-------------|
 | **Navigation** | Page navigation, router management, route contributions |
 | **Auth** | User identity, authentication, permission verification |
-| **State** | Plugin state management and persistence |
 | **EventBus** | Cross-plugin communication and event handling |
-| **Config** | Runtime configuration reading |
 | **Http** | Unified HTTP request handling |
 | **Theme** | Theme management and customization |
 | **I18n** | Internationalization support |
@@ -48,9 +46,7 @@ import type {
   // Capabilities
   NavigationCapability,
   AuthCapability,
-  StateCapability,
   EventBusCapability,
-  ConfigCapability,
   HttpCapability,
   
   // Common types
@@ -95,13 +91,11 @@ src/
     ├── auth.ts           # Authentication types
     ├── capability.ts     # Capability contracts
     ├── common.ts         # Common/shared types
-    ├── config.ts         # Configuration types
     ├── event.ts          # Event bus types
     ├── http.ts           # HTTP client types
     ├── i18n.ts           # Internationalization types
     ├── navigation.ts     # Navigation types
     ├── plugin.ts         # Plugin entry, lifecycle and context types
-    ├── state.ts          # State management types
     ├── theme.ts          # Theme types
     └── ui/               # UI component types
 ```

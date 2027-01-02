@@ -24,11 +24,9 @@
  * - capability.ts: Capability system types
  * - plugin.ts: Plugin system types
  * - navigation.ts: Navigation system types
- * - state.ts: State management types
  * - event.ts: Event system types
  * - http.ts: HTTP client capability types
  * - auth.ts: Authentication capability types
- * - config.ts: Configuration capability types
  * - common.ts: Common utility types and API response types
  *
  * [v3.2.0 Phase 1 Contract Layer Fix]
@@ -58,11 +56,6 @@ export * from './plugin';
 export * from './navigation';
 
 // =========================================
-// State Management Types
-// =========================================
-export * from './state';
-
-// =========================================
 // Event System Types
 // =========================================
 export * from './event';
@@ -76,11 +69,6 @@ export * from './http';
 // Authentication Capability Types
 // =========================================
 export * from './auth';
-
-// =========================================
-// Configuration Capability Types
-// =========================================
-export * from './config';
 
 // =========================================
 // Common Utility Types

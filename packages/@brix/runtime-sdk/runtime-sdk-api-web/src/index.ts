@@ -25,9 +25,7 @@
  * [Capability Categories]
  * - Navigation Capability: Page navigation, router management
  * - Auth Capability: User identity, permission verification
- * - State Capability: Plugin state management
  * - EventBus Capability: Cross-plugin communication
- * - Config Capability: Runtime configuration reading
  * - Http Capability: Unified HTTP requests
  *
  * [Design Principles]

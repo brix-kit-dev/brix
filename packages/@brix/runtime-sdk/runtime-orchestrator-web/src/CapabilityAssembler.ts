@@ -448,7 +448,7 @@ export function createCapabilityAssembler(
  * ```typescript
  * const whitelist: CapabilityAccessWhitelist = {
  *   'identity-plugin': ['AuthCapability', 'HttpCapability'],
- *   'booking-plugin': ['EventBusCapability', 'StateCapability', 'HttpCapability'],
+ *   'booking-plugin': ['NavigationCapability', 'HttpCapability'],
  *   '*': ['HttpCapability', 'LoggingCapability'], // Default allows all plugins to access
  * };
  * ```

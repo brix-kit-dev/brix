@@ -20,7 +20,7 @@
  * @version 3.2.0
  * 
  * [Design Notes]
- * Abstract storage operations, supporting injection of different implementations (localStorage, PluginStateCapability, etc.).
+ * Abstract storage operations, supporting injection of different implementations (localStorage, memory, etc.).
  * Shell layer doesn't directly depend on browser APIs, but achieves decoupling through the adapter pattern.
  * 
  * [Architecture Principles]

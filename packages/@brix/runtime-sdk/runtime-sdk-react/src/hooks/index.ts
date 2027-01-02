@@ -31,8 +31,6 @@ export { useRuntimeContext } from './useRuntimeContext';
 export { useNavigation } from './useNavigation';
 export { useAuth, type UseAuthResult } from './useAuth';
 export { useEventBus, type UseEventBusResult } from './useEventBus';
-export { usePluginState, type UsePluginStateResult } from './usePluginState';
-export { useConfig, type UseConfigResult } from './useConfig';
 export { 
   useHttp, 
   useHttpRequest,

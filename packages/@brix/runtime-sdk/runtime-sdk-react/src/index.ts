@@ -55,8 +55,6 @@ export {
   useNavigation,
   useAuth,
   useEventBus,
-  usePluginState,
-  useConfig,
   useHttp,
   useHttpRequest,
   
@@ -90,8 +88,6 @@ export {
   // Type Exports
   type UseAuthResult,
   type UseEventBusResult,
-  type UsePluginStateResult,
-  type UseConfigResult,
   type UseHttpResult,
   type HttpRequestState,
   type UseThemeResult,
@@ -134,18 +130,10 @@ export type {
   EventBusCapability,
   EventHandler,
   
-  // Plugin State Capability
-  PluginStateCapability,
-  StateChangeEvent,
-  
   // HTTP Capability
   HttpCapability,
   HttpRequestConfig,
   HttpResponse,
-  
-  // Config Capability
-  ConfigStoreCapability,
-  ConfigStoreCapabilityType,
   
   // Plugin Related
   PluginContext,

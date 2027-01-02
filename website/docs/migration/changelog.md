@@ -1907,6 +1907,11 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **Page state and configuration in `@brix-sdk/runtime-sdk-api-web` and `@brix-sdk/runtime-sdk-react`:** `PluginStateCapability`
+  (`StateStoreCapability` in TypeScript), `usePluginState()`, `ConfigStoreCapability` (`ConfigCapabilityType`), `useConfig()` and their types, and
+  the getter `state` of `WebUIRuntime`. Nothing implemented them. The Java `StateStoreCapability` stays. To do: keep the state of a page in React
+  state, and read settings from the plugin's own endpoint. The lint rules against `localStorage`, `sessionStorage` and Redis clients refuse the
+  same as before; their messages now say this.
 - **The layout in `@brix-sdk/runtime-sdk-api-web` and `@brix-sdk/runtime-sdk-react`:** `LayoutCapability`, `useLayout()`, `useResponsive()`,
   `LayoutCapabilityConfig`, `LayoutGovernancePolicy` and their types. Nothing implemented them: the host's console lays out its own frame, and
   a page lays out itself with the components of `useUI()`. To do: nothing, a call of these hooks always failed.
@@ -1917,7 +1922,7 @@ All notable changes to Brix Framework are documented here.
 - **Four web packages that nothing used:** `@brix-sdk/platform-shared` (helpers for ids, dates, checks and retries),
   `@brix-sdk/platform-config-web`, `@brix-sdk/platform-router-web` and `@brix-sdk/platform-state-web` (implementations of capabilities
   that no host installs). npm keeps their 1.0.0; no later version follows. To do: take `BaseEvent` and the other event types from
-  `@brix-sdk/runtime-sdk-api-web`. The contracts `ConfigStoreCapability` and `PluginStateCapability` stay there, for a host that brings its own.
+  `@brix-sdk/runtime-sdk-api-web`.
 - **The menus and routes from plugin manifests in `@brix-sdk/platform-navigation-web`:** `ManifestAggregator`, `MenuRegistry`,
   `DynamicMenuProvider` and their types. Only the routes that left `platform-frame-web` used them. `NavigationCapabilityImpl`, `PageRegistry`
   and `GovernancePolicyImpl` stay. A host builds its menu and routes from its own composition.
@@ -2167,8 +2172,7 @@ All notable changes to Brix Framework are documented here.
   - `platform-config`, whose refresh did nothing, and `infra-adapter-config`, which gave a plugin the host's whole
     configuration by name. With it go `ConfigStoreCapability` and `ConfigNotFoundException` of `runtime-sdk-api`, which
     nothing else implemented or used, without a deprecation, under exemption EX-2026-022. The root's capability for a
-    plugin's settings, `ConfigCapability` (BRX-RS-CAP-001), is not there yet. The front end's `ConfigStoreCapability`
-    stays.
+    plugin's settings, `ConfigCapability` (BRX-RS-CAP-001), is not there yet. 
   - `platform-auth-reactive`, an older sign-in with Google that put the user's data into the address it redirected to,
     with `OAuth2UserInfo`, `OAuth2Exception` and `PkceGenerationException` of `platform-auth`. Staff sign in through the
     hosted login.

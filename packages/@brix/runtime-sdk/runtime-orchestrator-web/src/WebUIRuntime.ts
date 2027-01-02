@@ -55,13 +55,11 @@ import type {
   NavigationCapability,
   AuthCapability,
   EventBusCapability,
-  PluginStateCapability,
 } from '@brix-sdk/runtime-sdk-api-web';
 import {
   NavigationCapabilityType,
   AuthCapabilityType,
   EventBusCapabilityType,
-  PluginStateCapabilityType,
 } from '@brix-sdk/runtime-sdk-api-web';
 import { CapabilityRegistryImpl } from './CapabilityRegistryImpl';
 import { PluginManager, type PluginManagerConfig } from './PluginManager';
@@ -230,13 +228,6 @@ export class WebUIRuntime {
    */
   get eventBus(): EventBusCapability | undefined {
     return this._registry.get<EventBusCapability>(EventBusCapabilityType);
-  }
-
-  /**
-   * Get state management capability
-   */
-  get state(): PluginStateCapability | undefined {
-    return this._registry.get<PluginStateCapability>(PluginStateCapabilityType);
   }
 
   // ========== Extended API ==========

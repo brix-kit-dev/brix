@@ -30,7 +30,7 @@
  *   platform-auth-web (Layer 2C) → import type from runtime-sdk-api-web (Layer 2A) // correct
  *
  * [Design Decisions]
- * - Interfaces that referenced implementation-layer classes (StateStore, EventRouter,
+ * - Interfaces that referenced implementation-layer classes (RouterService, EventRouter,
  *   etc.) are rewritten to use generic object shapes or callback
  *   signatures so they remain free of implementation-layer imports.
  * - Interfaces that already used pure callback/value types (AuthCapabilityConfig,
@@ -58,7 +58,6 @@ import type {
   CurrentTenantAccessContext,
   TenantInfo,
 } from './tenant';
-import type { HttpCapability } from './http';
 import type {
   BackpressureConfig,
   GovernedEvent,
@@ -153,64 +152,6 @@ export interface AuthCapabilityConfig {
   logout?: () => Promise<void>;
   /** Optional token refresh handler */
   refreshToken?: () => Promise<string>;
-}
-
-// ============================================================================
-// Config Capability Options
-// ============================================================================
-
-/**
- * Configuration change event.
- * @since 3.2.0
- */
-export interface ConfigChangeEvent {
-  /** Changed configuration key */
-  key: string;
-  /** Previous value */
-  oldValue: unknown;
-  /** New value */
-  newValue: unknown;
-  /** Change timestamp (epoch ms) */
-  timestamp: number;
-}
-
-/**
- * Configuration change handler type.
- * @since 3.2.0
- */
-export type ConfigChangeHandler = (event: ConfigChangeEvent) => void;
-
-/**
- * Configuration for ConfigCapabilityImpl.
- *
- * Uses HttpCapability (contract type) for remote config fetching,
- * keeping this interface free of implementation-layer dependencies.
- *
- * @example
- * ```typescript
- * const configCapability = new ConfigCapabilityImpl({
- *   httpCapability,
- *   configEndpoint: '/api/v1/config',
- *   refreshInterval: 60000,
- * });
- * ```
- * @since 3.2.0
- */
-export interface ConfigCapabilityImplOptions {
-  /** HTTP Capability instance for fetching configuration */
-  httpCapability: HttpCapability;
-  /** Configuration API endpoint URL (default: '/api/v1/config') */
-  configEndpoint?: string;
-  /** Configuration refresh interval in milliseconds (0 = disabled) */
-  refreshInterval?: number;
-  /** Initial configuration for SSR or preloading scenarios */
-  initialConfig?: Record<string, unknown>;
-  /** Plugin ID for scoped configuration */
-  pluginId?: string;
-  /** Cache TTL in milliseconds (default: 300000 = 5 minutes) */
-  cacheTtl?: number;
-  /** Enable configuration change logging (default: true) */
-  enableChangeLogging?: boolean;
 }
 
 // ============================================================================
@@ -479,79 +420,6 @@ export interface TenantCapabilityConfig {
   switchTenant: (tenantId: string) => Promise<void>;
   /** Switches the active actor context by stable context id */
   switchContext?: (contextId: string) => Promise<void>;
-}
-
-// ============================================================================
-// Plugin State Capability Config
-// ============================================================================
-
-/**
- * Abstract state store interface for plugin state config.
- *
- * Defines the state store contract required by PluginStateCapabilityImpl.
- *
- * @since 3.2.0
- */
-export interface StateStoreLike {
-  /** Get a value from the state store */
-  get<T>(key: string): T | undefined;
-  /** Set a value in the state store */
-  set<T>(key: string, value: T): void;
-  /** Delete a value from the state store */
-  delete(key: string): boolean;
-  /** Check if a key exists */
-  has(key: string): boolean;
-  /** Subscribe to state changes for a key pattern */
-  subscribe(key: string, listener: (key: string, value: unknown, previousValue: unknown) => void): Unsubscribe;
-  /** Clear all state in a namespace */
-  clearNamespace(namespace: string): void;
-  /** Get all keys in a namespace */
-  keys(namespace: string): string[];
-  /** Get all state in a namespace */
-  getAll<T extends Record<string, unknown> = Record<string, unknown>>(namespace: string): T;
-  /** Set multiple state values at once */
-  setMany(states: Record<string, unknown>): void;
-}
-
-/**
- * Abstract namespace manager interface for plugin state config.
- *
- * @since 3.2.0
- */
-export interface NamespaceManagerLike {
-  /** Check if a namespace is registered */
-  isRegistered(namespace: string): boolean;
-  /** Register a namespace */
-  register(namespace: string): void;
-  /** Build a full key from namespace and local key */
-  buildKey(namespace: string, localKey: string): string;
-  /** Extract the local key from a full namespaced key */
-  getLocalKey(fullKey: string): string;
-}
-
-/**
- * Configuration for PluginStateCapabilityImpl.
- *
- * Uses abstract interfaces (StateStoreLike, NamespaceManagerLike) instead of
- * concrete classes from the implementation layer.
- *
- * @example
- * ```typescript
- * const stateCapability = new PluginStateCapabilityImpl({
- *   stateStore: globalStateStore,
- *   namespaceManager,
- *   pluginId: 'booking',
- * });
- * ```
- * @since 3.2.0
- */
-export interface PluginStateCapabilityConfig {
-  /** State store instance */
-  stateStore: StateStoreLike;
-  /** Namespace manager */
-  namespaceManager: NamespaceManagerLike;
-  /** Current plugin ID (used as namespace) */
-  pluginId: string;
 }
 
 // ============================================================================

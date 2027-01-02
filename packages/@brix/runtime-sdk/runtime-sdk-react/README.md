@@ -38,9 +38,7 @@ import {
   useAuth,
   useHttp,
   useNavigation,
-  useConfig,
   useEventBus,
-  usePluginState,
   useTheme,
   useUI
 } from '@brix-sdk/runtime-sdk-react';
@@ -49,7 +47,6 @@ function MyComponent() {
   const { isAuthenticated, user, login, logout } = useAuth();
   const http = useHttp();
   const { navigate } = useNavigation();
-  const config = useConfig();
 
   // Use capabilities...
 }
@@ -64,9 +61,7 @@ function MyComponent() {
 | `useHttp` | HTTP client for API requests |
 | `useHttpRequest` | HTTP request with loading/error state |
 | `useNavigation` | Navigation and routing |
-| `useConfig` | Runtime configuration |
 | `useEventBus` | Cross-plugin event communication |
-| `usePluginState` | Plugin-scoped state management |
 | `useTheme` | Theme customization |
 | `useUI` | UI component adapter |
 

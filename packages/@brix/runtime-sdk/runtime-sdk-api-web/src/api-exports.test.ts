@@ -43,10 +43,8 @@ import * as ApiExports from './index';
 const EXPECTED_CAPABILITY_TYPES = [
   'NavigationCapabilityType',
   'EventBusCapabilityType',
-  'PluginStateCapabilityType',
   'AuthCapabilityType',
   'HttpCapabilityType',
-  'ConfigCapabilityType',
   'I18nCapabilityType',
   'ThemeCapabilityType',
 ] as const;
@@ -78,15 +76,6 @@ const EXPECTED_NAVIGATION_EXPORTS = [
   'NavigateOptions',
   'PageInfo',
   'RouteContribution',
-] as const;
-
-/**
- * Expected state-related type exports
- */
-const EXPECTED_STATE_EXPORTS = [
-  'StatePersistenceOptions',
-  'PluginStateChangeEvent',
-  'PluginStateSubscribeOptions',
 ] as const;
 
 /**
@@ -162,11 +151,6 @@ describe('API Export Stability Tests (Golden File)', () => {
 
     it('navigation-related types should be accessible', () => {
       const typeNames = EXPECTED_NAVIGATION_EXPORTS;
-      expect(typeNames.length).toBeGreaterThan(0);
-    });
-
-    it('state-related types should be accessible', () => {
-      const typeNames = EXPECTED_STATE_EXPORTS;
       expect(typeNames.length).toBeGreaterThan(0);
     });
 

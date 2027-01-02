@@ -75,7 +75,7 @@ Before submitting code, ensure you do not violate the following red lines:
 | **R1** | No circular dependencies | Circular references between modules are not allowed |
 | **R2** | No implementations in contract layer | runtime-sdk-api only defines interfaces |
 | **R3** | No direct HTTP clients | Use `HttpCapability` instead of fetch/axios |
-| **R4** | No direct state storage | Use `StateStoreCapability` instead of localStorage |
+| **R4** | No direct state storage | A page keeps its state in React state, not in localStorage; what must last is stored on the server, where a plugin has `StateStoreCapability` and its own tables |
 | **R5** | No cross-layer dependencies | Upper layers may depend on lower layers, not vice versa |
 
 ### Layer Structure
@@ -181,10 +181,10 @@ Use Conventional Commits format:
 
 **Example**:
 ```
-feat(runtime-sdk-api-web): add ConfigStoreCapability interface
+feat(runtime-sdk-api-web): a request can set its own timeout
 
-Add configuration storage capability interface for unified config access.
-Complies with architecture red line R6.
+HttpRequestConfig takes a timeout, which wins over the default of the adapter.
+Complies with architecture red line R3.
 
 Refs: #123
 ```
