@@ -20,6 +20,7 @@ import java.time.OffsetDateTime;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import io.brix.platform.audit.api.PlatformAuditActions;
 import io.brix.platform.identity.entity.BootstrapState;
 import io.brix.platform.identity.entity.Identity;
 import io.brix.platform.identity.entity.PlatformAdmin;
@@ -34,7 +35,7 @@ import io.brix.platform.identity.repository.SetupTokenRepository;
  * Closes bootstrap once the first formal super admin has completed setup.
  *
  * <p>A setup takes the bootstrap's row with {@link #lock()} before any other row. Once the administrator has a passkey
- * it calls {@link #completeIfEligible(Long)} in the same unit of work.</p>
+ * it calls {@link #completeIfEligible(Long, String)} in the same unit of work.</p>
  */
 public class BootstrapCompletionListener {
 
@@ -44,16 +45,19 @@ public class BootstrapCompletionListener {
     private final IdentityRepository identityRepository;
     private final PlatformAdminRepository platformAdminRepository;
     private final SetupTokenRepository setupTokenRepository;
+    private final IdentityAuditFacts auditFacts;
 
     public BootstrapCompletionListener(
             BootstrapStateRepository bootstrapStateRepository,
             IdentityRepository identityRepository,
             PlatformAdminRepository platformAdminRepository,
-            SetupTokenRepository setupTokenRepository) {
+            SetupTokenRepository setupTokenRepository,
+            IdentityAuditFacts auditFacts) {
         this.bootstrapStateRepository = bootstrapStateRepository;
         this.identityRepository = identityRepository;
         this.platformAdminRepository = platformAdminRepository;
         this.setupTokenRepository = setupTokenRepository;
+        this.auditFacts = auditFacts;
     }
 
     /**
@@ -64,7 +68,14 @@ public class BootstrapCompletionListener {
         bootstrapStateRepository.findByIdForUpdate(BootstrapState.SINGLETON_ID);
     }
 
-    public boolean completeIfEligible(Long identityId) {
+    /**
+     * Closes the bootstrap if this is the first administrator who has completed the setup.
+     *
+     * @param identityId who has just completed their setup
+     * @param clientAddress client address of the request; the audit gets its masked network prefix
+     * @return whether it was closed now
+     */
+    boolean completeIfEligible(Long identityId, String clientAddress) {
         if (identityId == null) {
             return false;
         }
@@ -90,6 +101,8 @@ public class BootstrapCompletionListener {
 
         // Links from before the bootstrap closed make no administrator after it (super-admin BRX-SA-BOOT-006).
         setupTokenRepository.useUpOfOthers(identityId, SetupTokenPurposes.INITIAL_SETUP, OffsetDateTime.now());
+        auditFacts.record(PlatformAuditActions.BOOTSTRAP_CLOSED, identityId, "BOOTSTRAP", null,
+                IdentityAuditFacts.REASON_BOOTSTRAP, clientAddress);
         log.warn("Platform bootstrap permanently closed by identity={}", identityId);
         return true;
     }

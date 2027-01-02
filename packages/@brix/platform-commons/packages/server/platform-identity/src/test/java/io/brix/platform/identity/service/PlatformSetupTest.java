@@ -156,8 +156,8 @@ class PlatformSetupTest {
         return new IdentityAccountCapabilityImpl(identities, administrators, Optional.of(audit.publisher()),
             unitOfWork, Optional.empty(), Optional.empty(), null, credentials, new PlatformSetup(links, identities,
                 administrators, credentials, new BootstrapCompletionListener(bootstrap, identities, administrators,
-                    links), new PlatformSetupLinks(links, new SnowflakeIdGenerator(2), () -> this::mail, page,
-                    audit.publisher()), audit.publisher()), null);
+                    links, audit.publisher()), new PlatformSetupLinks(links, new SnowflakeIdGenerator(2),
+                    () -> this::mail, page, audit.publisher()), audit.publisher()), null);
     }
 
     /** Like the managed mail: inside a unit of work it goes out right before the commit, or prevents it. */
@@ -193,9 +193,10 @@ class PlatformSetupTest {
         assertEquals("used", link("first"));
         assertEquals(opened.userHandle(), owner.findPlatformPasskey("laptop").orElseThrow().userHandle());
         assertEquals(List.of("PASSKEY_REGISTERED", "RECOVERY_CODES_GENERATED", "SETUP_TOKEN_USED",
-            "IDENTITY_ACTIVATED"), audit.actions());
+            "IDENTITY_ACTIVATED", "BOOTSTRAP_CLOSED"), audit.actions());
         assertTrue(audit.facts().stream().allMatch(fact -> fact.actorIdentityId() == administrator && fact.success()
-            && "initial-setup".equals(fact.reasonCode()) && MASKED_ADDRESS.equals(fact.sourceIp())));
+            && ("BOOTSTRAP".equals(fact.targetType()) ? "bootstrap" : "initial-setup").equals(fact.reasonCode())
+            && MASKED_ADDRESS.equals(fact.sourceIp())));
         assertTrue(signIn("laptop"));
     }
 

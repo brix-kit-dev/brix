@@ -196,12 +196,14 @@ public class PlatformIdentityAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(BootstrapCompletionListener.class)
-    public BootstrapCompletionListener bootstrapCompletionListener(PersistenceCapability persistence) {
+    public BootstrapCompletionListener bootstrapCompletionListener(PersistenceCapability persistence,
+            IdentityAuditFacts auditFacts) {
         return new BootstrapCompletionListener(
                 persistence.repository(BootstrapStateRepository.class),
                 persistence.repository(IdentityRepository.class),
                 persistence.repository(PlatformAdminRepository.class),
-                persistence.repository(SetupTokenRepository.class));
+                persistence.repository(SetupTokenRepository.class),
+                auditFacts);
     }
 
     @Bean

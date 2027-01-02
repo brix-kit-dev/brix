@@ -76,7 +76,7 @@ public final class PlatformAuditService implements PlatformAuditAdministration {
         PlatformAuditActions.SUPER_ADMIN_PASSWORD_CHANGED, PlatformAuditActions.SUPER_ADMIN_PASSWORD_RESET,
         PlatformAuditActions.SUPER_ADMIN_REVOKED,
         PlatformAuditActions.BOOTSTRAP_SESSION_OPENED, PlatformAuditActions.BOOTSTRAP_ADMIN_CREATED,
-        PlatformAuditActions.BOOTSTRAP_ADMIN_DEACTIVATED,
+        PlatformAuditActions.BOOTSTRAP_ADMIN_DEACTIVATED, PlatformAuditActions.BOOTSTRAP_CLOSED,
         PlatformAuditActions.SETUP_TOKEN_ISSUED, PlatformAuditActions.SETUP_TOKEN_USED,
         PlatformAuditActions.SETUP_TOKEN_INVALID,
         PlatformAuditActions.IDENTITY_PASSWORD_SET, PlatformAuditActions.TOTP_BOUND,

@@ -179,8 +179,8 @@ class AnotherAdministratorTest {
         administration = administration(mail, Optional.of(this::mail));
         owner = new IdentityAccountCapabilityImpl(identities, administrators, Optional.of(audit.publisher()), calls,
             Optional.empty(), Optional.empty(), null, credentials, new PlatformSetup(links, identities, administrators,
-                credentials, new BootstrapCompletionListener(bootstrap, identities, administrators, links), mail,
-                audit.publisher()),
+                credentials, new BootstrapCompletionListener(bootstrap, identities, administrators, links,
+                    audit.publisher()), mail, audit.publisher()),
             new PlatformAccount(credentials, links, audit.publisher()));
     }
 

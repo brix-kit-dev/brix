@@ -776,6 +776,9 @@ All notable changes to Brix Framework are documented here.
   - `setupCodeExpiresAt` in the answer of `GET /api/platform/bootstrap/status` is the time at which this host stops
     taking the code, as long as the bootstrap is open. It was left from the last session before. The internal contract
     `brix.internal.platform.bootstrap-administration` is 4.1.0.
+- **The platform audit says when the bootstrap was closed, and by whom** (super-admin §5, BRX-SA-BOOT-006).
+  `BOOTSTRAP_CLOSED` is written with the setup of the first administrator, or the setup does not complete. Until now
+  only their `IDENTITY_ACTIVATED` told it.
 - **MUI 9 in `@brix-sdk/infra-adapter-ui-mui` and `@brix-sdk/shared-runtime-web`.** Both were on MUI 7. To do in a host
   or a plugin that uses MUI itself: move to `^9.6.0` with them, or a page loads two copies. Nothing changes for what takes
   its components from `useUI()`. The adapter keeps the contract where MUI 9 dropped a property (`paragraph` of Typography,

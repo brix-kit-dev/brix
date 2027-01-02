@@ -117,14 +117,15 @@ SELECT i.id, i.email, i.status, a.status AS grant_status, a.created_at, a.revoke
 SELECT created_at, action, resource_type, resource_id, operator_identity_id, reason_code, error_code
   FROM sys_platform_audit_log
   WHERE action IN ('BOOTSTRAP_SESSION_OPENED', 'SUPER_ADMIN_REVOKED', 'BOOTSTRAP_ADMIN_CREATED', 'SETUP_TOKEN_ISSUED',
-    'IDENTITY_ACTIVATED') AND reason_code IS DISTINCT FROM 'tenant-first-owner-setup'
+    'IDENTITY_ACTIVATED', 'BOOTSTRAP_CLOSED') AND reason_code IS DISTINCT FROM 'tenant-first-owner-setup'
   ORDER BY created_at DESC LIMIT 20;
 ```
 
 As long as `completed_at` is empty, the bootstrap is open. In the audit, `BOOTSTRAP_SESSION_OPENED` means that somebody
 has entered the setup code. Then `resource_id` is the account: `SUPER_ADMIN_REVOKED` is one who had not finished and was
 replaced, `BOOTSTRAP_ADMIN_CREATED` the new one, `SETUP_TOKEN_ISSUED` a link that was sent, and `IDENTITY_ACTIVATED` the
-completed setup. A row with an `error_code` was refused.
+completed setup. `BOOTSTRAP_CLOSED` is the end of the bootstrap, by the account in `operator_identity_id`. A row with an
+`error_code` was refused.
 
 A `SUPER_ADMIN_REVOKED` whose `resource_type` is `PLATFORM_ADMIN` is from later: the administrator in
 `operator_identity_id` has done it, and `resource_id` is the `id` in `sys_platform_admin`, not the account.

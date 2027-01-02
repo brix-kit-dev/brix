@@ -162,7 +162,7 @@ public class PlatformSetup {
             auditFacts.record(PlatformAuditActions.IDENTITY_ACTIVATED, identityId, "IDENTITY",
                     String.valueOf(identityId), reason, setup.clientIp());
         }
-        bootstrap.completeIfEligible(identityId);
+        bootstrap.completeIfEligible(identityId, setup.clientIp());
         return PlatformSetupOutcome.COMPLETED;
     }
 

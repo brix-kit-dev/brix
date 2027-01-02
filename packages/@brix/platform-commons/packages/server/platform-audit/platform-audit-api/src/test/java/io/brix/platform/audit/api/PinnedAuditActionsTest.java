@@ -48,6 +48,7 @@ class PinnedAuditActionsTest {
             "BOOTSTRAP_SESSION_OPENED",
             "BOOTSTRAP_ADMIN_CREATED",
             "BOOTSTRAP_ADMIN_DEACTIVATED",
+            "BOOTSTRAP_CLOSED",
             "SETUP_TOKEN_ISSUED",
             "SETUP_TOKEN_USED",
             "SETUP_TOKEN_INVALID",
