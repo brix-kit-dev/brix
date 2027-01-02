@@ -589,22 +589,13 @@ importers:
       '@brix-sdk/runtime-sdk-api-web':
         specifier: workspace:*
         version: link:../../../../runtime-sdk/runtime-sdk-api-web
-      '@brix-sdk/shared-runtime-web':
-        specifier: workspace:*
-        version: link:../../../../shared-runtime/shared-runtime-web
     devDependencies:
       '@brix-sdk/eslint-config-architecture':
         specifier: workspace:*
         version: link:../../../../platform-devtools/eslint-config-architecture
-      '@types/react':
-        specifier: ^18.2.43
-        version: 18.3.28
       '@vitest/coverage-v8':
         specifier: ^1.2.0
         version: 1.6.1(vitest@1.6.1)
-      react:
-        specifier: ^18.2.0
-        version: 18.3.1
       rimraf:
         specifier: ^5.0.5
         version: 5.0.10

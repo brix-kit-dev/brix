@@ -70,16 +70,3 @@ export type {
   PageMetadata, 
   GovernancePolicy,
 } from './types';
-
-// ============================================================================
-// Manifest-Driven Dynamic Navigation System (v3.0.4)
-// ============================================================================
-
-/**
- * [Manifest-Driven Architecture]
- * Dynamic menu and routing system implemented according to v3.0.4 blueprint:
- * - ManifestAggregator: Aggregates ui-manifest.yaml from multiple plugins
- * - MenuRegistry: Menu registry with permission filtering support
- * - DynamicMenuProvider: React Context providing menu data
- */
-export * from './manifest';

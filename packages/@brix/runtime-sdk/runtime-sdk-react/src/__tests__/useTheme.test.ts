@@ -43,7 +43,6 @@ import type {
   ThemeConfig,
   ThemeColors,
   ThemeChangeEvent,
-  ThemeState,
   DesignTokens,
 } from '@brix-sdk/runtime-sdk-api-web';
 import { RuntimeContextProvider } from '../context';

@@ -22,6 +22,6 @@ export default defineConfig({
   splitting: false,
   sourcemap: true,
   clean: true,
-  external: ['react', '@brix-sdk/runtime-sdk-api-web'],
+  external: ['@brix-sdk/runtime-sdk-api-web'],
   treeshake: true,
 });
