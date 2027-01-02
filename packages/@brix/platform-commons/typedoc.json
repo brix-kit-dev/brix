@@ -1,8 +1,6 @@
 ﻿{
   "$schema": "https://typedoc.org/schema.json",
   "entryPoints": [
-    "packages/client/platform-auth-service-web/src/index.ts",
-    "packages/client/platform-auth-ui-web/src/index.ts",
     "packages/client/platform-auth-web/src/index.ts",
     "packages/client/platform-navigation-web/src/index.ts",
     "packages/client/platform-shared/src/index.ts"

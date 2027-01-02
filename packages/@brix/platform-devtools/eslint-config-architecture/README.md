@@ -153,9 +153,7 @@ UI code shows, hides and guards content on permission codes, never on a role nam
 multi-tenant T-29, frontend BRX-FE-ROUTE-002). The rule refuses:
 
 - a call to, or a reference of, `hasRole`, `hasAnyRole` or `hasAllRoles`, and taking one out of an object
-  (`const { hasRole } = useAuth()`);
-- `useRole` imported from `@brix-sdk/platform-auth-ui-web`;
-- the `role` and `anyRoles` props of `PermissionGate`.
+  (`const { hasRole } = useAuth()`).
 
 Declaring such a method, as an implementation or a test double does, is no use, and test files are not checked. The
 SDK's role checks are deprecated since 3.3.0 and go in 4.0.0.
@@ -164,8 +162,6 @@ SDK's role checks are deprecated since 3.3.0 and go in 4.0.0.
 |---|---|
 | `auth.hasRole('ADMIN')` | `auth.hasPermission('booking:manage')` |
 | `const { hasRole } = useAuth()` | `const { hasPermission } = useAuth()` |
-| `useRole(auth, 'ADMIN')` | `usePermission(auth, 'booking:manage')` |
-| `<PermissionGate role="ADMIN">` | `<PermissionGate permission="booking:manage">` |
 
 The rule's block matches every source file wherever a package runs ESLint, and both presets carry it. ESLint has to
 parse the file first: the presets set the TypeScript parser; with the default export a TypeScript package needs a

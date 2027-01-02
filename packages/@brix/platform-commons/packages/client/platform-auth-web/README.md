@@ -3,9 +3,8 @@
 Web implementation of the Brix `AuthCapability` contract.
 
 This package is intentionally narrow: it adapts Host-owned auth state into
-provider-verified session and route-guard snapshots. UI components belong in
-`@brix-sdk/platform-auth-ui-web`; browser auth transport belongs in
-`@brix-sdk/platform-auth-service-web`.
+provider-verified session and route-guard snapshots. It has no UI: signing in
+happens on the host's sign-in pages (`@brix-sdk/platform-hosted-login-web`).
 
 ## Usage
 

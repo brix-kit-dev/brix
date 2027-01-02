@@ -59,9 +59,7 @@ $phase3 = @(
     @{ path = "packages/@brix/platform-commons/packages/client/platform-navigation-web"; name = "@brix-sdk/platform-navigation-web" },
     @{ path = "packages/@brix/platform-commons/packages/client/platform-router-web"; name = "@brix-sdk/platform-router-web" },
     @{ path = "packages/@brix/platform-commons/packages/client/platform-state-web"; name = "@brix-sdk/platform-state-web" },
-    @{ path = "packages/@brix/platform-commons/packages/client/platform-auth-web"; name = "@brix-sdk/platform-auth-web" },
-    @{ path = "packages/@brix/platform-commons/packages/client/platform-auth-service-web"; name = "@brix-sdk/platform-auth-service-web" },
-    @{ path = "packages/@brix/platform-commons/packages/client/platform-auth-ui-web"; name = "@brix-sdk/platform-auth-ui-web" }
+    @{ path = "packages/@brix/platform-commons/packages/client/platform-auth-web"; name = "@brix-sdk/platform-auth-web" }
 )
 
 # Phase 4: Devtools

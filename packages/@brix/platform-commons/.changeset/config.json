@@ -10,8 +10,6 @@
   "fixed": [],
   "linked": [
     [
-      "@brix/platform-auth-service-web",
-      "@brix/platform-auth-ui-web",
       "@brix/platform-auth-web",
       "@brix/platform-navigation-web",
       "@brix/platform-shared"

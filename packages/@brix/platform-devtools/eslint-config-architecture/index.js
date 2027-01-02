@@ -32,7 +32,7 @@
  *
  * [Authorization Rule] (v3.3.0, standard-link queue item 5, D121)
  * - no-role-authorization: UI code authorizes on permission codes, never on a role name; the SDK's
- *   hasRole/hasAnyRole/hasAllRoles, useRole and PermissionGate's role props are deprecated since 3.3.0
+ *   hasRole/hasAnyRole/hasAllRoles are deprecated since 3.3.0
  *   for removal in 4.0.0 (super-admin BRX-SA-AUTH-006, multi-tenant T-29, frontend BRX-FE-ROUTE-002)
  *
  * [v3.4.0 New]
@@ -598,8 +598,8 @@ const baseRules = [
   // Authorization on permission codes, never on role names (standard-link queue item 5, D121)
   // ============================================================================
   // super-admin BRX-SA-AUTH-006, multi-tenant T-29 and frontend BRX-FE-ROUTE-002: UI code shows,
-  // hides and guards content on permission codes. The SDK's role checks, PermissionGate's role
-  // props and useRole are deprecated since 3.3.0 for removal in 4.0.0. The pattern matches every
+  // hides and guards content on permission codes. The SDK's role checks are deprecated since 3.3.0
+  // for removal in 4.0.0. The pattern matches every
   // source file wherever a package runs ESLint; test files may still stub the deprecated methods.
   {
     name: 'brix/architecture-guard/no-role-authorization',

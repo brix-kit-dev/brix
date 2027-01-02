@@ -23,16 +23,12 @@ ruleTester.run('no-role-authorization', rule, {
     { code: `const ok = auth.hasPermission('booking:create');` },
     { code: `const ok = auth.hasAnyPermission?.(['booking:create', 'booking:manage']);` },
     { code: `const { hasPermission } = useAuth(); hasPermission('booking:create');` },
-    { code: `import { usePermission, PermissionGate } from '@brix-sdk/platform-auth-ui-web';` },
-    { code: `const el = <PermissionGate auth={auth} permission="booking:manage"><Panel /></PermissionGate>;` },
     // Declaring the method is no use: an implementation, a test double, a stub assigned to it.
     { code: `class AuthImpl { hasRole(role) { return this.roles.includes(role); } }` },
     { code: `const auth = { hasRole: () => false, hasPermission: () => true };` },
     { code: `auth.hasRole = () => true;` },
-    // An ARIA role on a DOM element, and a plugin's own hook of the same name, are not role checks.
+    // An ARIA role on a DOM element, and a component's own role prop, are not role checks.
     { code: `const el = <div role="button" onClick={go} />;` },
-    { code: `import { useRole } from './hooks/useRole';` },
-    // A role prop on another component.
     { code: `const el = <Avatar role="ADMIN" />;` },
   ],
   invalid: [
@@ -48,26 +44,5 @@ ruleTester.run('no-role-authorization', rule, {
       errors: [roleCheck('hasRole'), roleCheck('hasRole')],
     },
     { code: `function Page({ hasAnyRole }) { return null; }`, errors: [roleCheck('hasAnyRole')] },
-    {
-      code: `import { useRole } from '@brix-sdk/platform-auth-ui-web';`,
-      errors: [{ messageId: 'roleHook' }],
-    },
-    {
-      code: `import { useRole as useR } from '@brix-sdk/platform-auth-ui-web/hooks';`,
-      errors: [{ messageId: 'roleHook' }],
-    },
-    {
-      code: `const el = <PermissionGate auth={auth} role="ADMIN"><Panel /></PermissionGate>;`,
-      errors: [{ messageId: 'roleProp', data: { name: 'role' } }],
-    },
-    {
-      code: `const el = <PermissionGate auth={auth} anyRoles={['ADMIN']}><Panel /></PermissionGate>;`,
-      errors: [{ messageId: 'roleProp', data: { name: 'anyRoles' } }],
-    },
-    {
-      code: `import { PermissionGate as Gate } from '@brix-sdk/platform-auth-ui-web';
-             const el = <Gate auth={auth} role="ADMIN"><Panel /></Gate>;`,
-      errors: [{ messageId: 'roleProp', data: { name: 'role' } }],
-    },
   ],
 });

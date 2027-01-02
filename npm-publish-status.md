@@ -2,8 +2,8 @@
 
 > Account: brix-sdk
 > Updated: 2026-03-18
-> Status: 6/27 published, rate limited - continuing tomorrow
-> Progress: Phase 1 (1/4) | Phase 2 (0/2) | Phase 3 (5/9) | Phase 4 (0/3)
+> Status: 6/16 published, rate limited - continuing tomorrow
+> Progress: Phase 1 (1/4) | Phase 2 (0/2) | Phase 3 (5/7) | Phase 4 (0/3)
 
 ## Overview
 
@@ -29,7 +29,7 @@ Packages must be published in dependency order:
 | @brix-sdk/infra-adapter-http-web | 1.0.0 | �?| packages/@brix/infra-adapters/packages/web/infra-adapter-http-web |
 | @brix-sdk/infra-adapter-ui-mui | 1.0.0 | �?| packages/@brix/infra-adapters/packages/web/infra-adapter-ui-mui |
 
-### Phase 3: Platform Capabilities (9 packages)
+### Phase 3: Platform Capabilities (7 packages)
 
 | Package | Version | Status | Path |
 |---------|---------|--------|------|
@@ -40,8 +40,6 @@ Packages must be published in dependency order:
 | @brix-sdk/platform-router-web | 1.0.0 | �?| packages/@brix/platform-commons/packages/client/platform-router-web |
 | @brix-sdk/platform-state-web | 1.0.0 | �?| packages/@brix/platform-commons/packages/client/platform-state-web |
 | @brix-sdk/platform-auth-web | 1.0.0 | �?| packages/@brix/platform-commons/packages/client/platform-auth-web |
-| @brix-sdk/platform-auth-service-web | 1.0.0 | �?| packages/@brix/platform-commons/packages/client/platform-auth-service-web |
-| @brix-sdk/platform-auth-ui-web | 1.0.0 | �?| packages/@brix/platform-commons/packages/client/platform-auth-ui-web |
 
 ### Phase 4: Devtools (3 packages)
 
@@ -74,8 +72,6 @@ cd d:\1.Sources\brix\packages\@brix\platform-commons\packages\client\platform-na
 cd d:\1.Sources\brix\packages\@brix\platform-commons\packages\client\platform-router-web; npm publish --access public
 cd d:\1.Sources\brix\packages\@brix\platform-commons\packages\client\platform-state-web; npm publish --access public
 cd d:\1.Sources\brix\packages\@brix\platform-commons\packages\client\platform-auth-web; npm publish --access public
-cd d:\1.Sources\brix\packages\@brix\platform-commons\packages\client\platform-auth-service-web; npm publish --access public
-cd d:\1.Sources\brix\packages\@brix\platform-commons\packages\client\platform-auth-ui-web; npm publish --access public
 
 # Phase 4: Devtools
 cd d:\1.Sources\brix\packages\@brix\platform-devtools\@brix\eslint-config-architecture; npm publish --access public

@@ -398,9 +398,8 @@ All notable changes to Brix Framework are documented here.
   call to `hasRole` or `hasAnyRole`, and a method reference to them, whatever declares the method; declaring one is no
   call. The commons profile, the plugin profile and platform-admin's architecture test run it (super-admin
   BRX-SA-AUTH-006, multi-tenant T-29). In UI code the ESLint rule `@brix-architecture/no-role-authorization` refuses a
-  call to `hasRole`, `hasAnyRole` or `hasAllRoles`, `useRole` from `@brix-sdk/platform-auth-ui-web`, and the `role`
-  and `anyRoles` props of `PermissionGate` (frontend BRX-FE-ROUTE-002), in every package whose ESLint config parses
-  its TypeScript.
+  call to `hasRole`, `hasAnyRole` or `hasAllRoles` (frontend BRX-FE-ROUTE-002), in every package whose ESLint config
+  parses its TypeScript.
 - **Plugins take query and command types from the generated constants** (root A-22). The SDK annotation
   `io.runtime.sdk.query.GeneratedContractConstants` (class retention) marks the constants classes the contract
   generator writes, such as `SampleShippingQueries` and `SampleOrdersCommands`.
@@ -1822,8 +1821,7 @@ All notable changes to Brix Framework are documented here.
 ### 🗑️ Deprecated
 
 - In TypeScript, for removal in 4.0.0: `AuthCapability.hasRole`, `hasAnyRole` and `hasAllRoles` (web; `hasRole` on
-  mobile), `useAuth()`'s `hasRole` and `hasAnyRole`, `PermissionGate`'s `role` and `anyRoles` props, and `useRole`.
-  Use `hasPermission`, `hasAnyPermission`, `hasAllPermissions`, the gate's permission props and `usePermission`.
+  mobile), and `useAuth()`'s `hasRole` and `hasAnyRole`. Use `hasPermission`, `hasAnyPermission` and `hasAllPermissions`.
 - In `@brix-sdk/runtime-sdk-api-web`, for removal in 4.0.0: `AuthSessionInstallProvider` and
   `AuthSessionInstallCredentials`, with which a page that completed a login handed its token to the host. A browser holds
   no token (root BRX-RS-SECURITY-012): `AuthCapability.login()` leads to the login, and the BFF keeps the session.
@@ -1842,6 +1840,12 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **The two packages of the old sign-in:** `@brix-sdk/platform-auth-ui-web` (login and register forms, Google buttons,
+  `PermissionGate`, `usePermission`) and `@brix-sdk/platform-auth-service-web` (a login that kept its tokens in the browser).
+  No page used them, the server no longer has the paths that they called, and npm has neither. Signing in happens on the host's
+  sign-in pages, `@brix-sdk/platform-hosted-login-web`. To do in a page: ask `useAuth().hasPermission(code)`, with `useAuth` from `@brix-sdk/runtime-sdk-react`, instead of
+  `PermissionGate` and `usePermission`. The lint rule `no-role-authorization` still refuses `hasRole`, `hasAnyRole` and
+  `hasAllRoles`; its two checks for `useRole` and `PermissionGate` went with the package.
 - **What no console used in `@brix-sdk/platform-frame-web`:** the ready-made pages, `ConsoleLayout`, `PortalLayout`,
   `MinimalLayout`, `AppLayout`, the routes for plugins loaded at run time, `LayoutCapabilityImpl`, `HttpErrorToaster`, `compactPreset`,
   the texts under `/i18n`, and the sub-paths `/pages`, `/layouts`, `/components`, `/hooks` and `/i18n`. `ProtectedLayout`, `AppHeader`,
@@ -2632,8 +2636,7 @@ All notable changes to Brix Framework are documented here.
     config. The Lint job fails a package that has TypeScript sources under `src/` but no lint script, or a lint script
     but no ESLint configuration; it used to list the second kind and go on. Eight eslint-disable comments named rules
     of plugins no configuration loads and one disabled nothing: they are gone. The deprecated role API's own
-    implementation (`useAuth` in runtime-sdk-react; `PermissionGate`, `useAuth` and `useRole` in platform-auth-ui-web)
-    says why it still calls `hasRole`, until 4.0.0 removes it.
+    implementation (`useAuth` in runtime-sdk-react) says why it still calls `hasRole`, until 4.0.0 removes it.
   - create-brix's governed UI template ships `eslint.config.js` with `configs.ui`, a `lint` script and the rule
     package and ESLint as dev dependencies, and `test:phase7` lints the generated UI sources with the preset. The
     template's `routes.ts` held JSX, which neither ESLint nor `tsc` parses in a `.ts` file: it is `routes.tsx` now.

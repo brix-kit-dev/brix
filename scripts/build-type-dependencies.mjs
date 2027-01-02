@@ -16,8 +16,6 @@ const TYPE_DEPENDENCIES = [
   '@brix-sdk/runtime-sdk-api-mobile',
   '@brix-sdk/runtime-sdk-react',
   '@brix-sdk/shared-runtime-web',
-  '@brix-sdk/platform-auth-service-web',
-  '@brix-sdk/platform-auth-ui-web',
   '@brix-sdk/platform-auth-web',
   '@brix-sdk/runtime-orchestrator-web',
   // platform-hosted-login-web's imports (standard-link plan queue item 16, 16d); the declarations of a UI adapter need

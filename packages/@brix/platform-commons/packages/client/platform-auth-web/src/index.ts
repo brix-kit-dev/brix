@@ -19,9 +19,9 @@
  * @module @brix-sdk/platform-auth-web
  * @version 3.2.0
  *
- * This package only exports the AuthCapability implementation. UI components
- * live in @brix-sdk/platform-auth-ui-web, and browser auth transport services
- * live in @brix-sdk/platform-auth-service-web.
+ * The AuthCapability implementation, and the session and tenant of a console that
+ * runs on the host's BFF. It has no UI: signing in happens on the host's pages,
+ * @brix-sdk/platform-hosted-login-web.
  */
 
 export { 
