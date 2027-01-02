@@ -60,6 +60,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.util.unit.DataSize;
 
 import io.runtime.orchestrator.capability.DefaultCapabilityRegistry;
+import io.runtime.orchestrator.endpoint.EndpointPolicies;
 import io.runtime.orchestrator.endpoint.EndpointRequestBody;
 import io.runtime.orchestrator.endpoint.EndpointResponse;
 import io.runtime.orchestrator.endpoint.EndpointRoute;
@@ -277,11 +278,28 @@ class RuntimeShellBootstrapAutoConfigurationTest {
         }
     }
 
+    @Test
+    void whatTheStaffOfATenantHaveConfirmedCountsForAQuarterOfAnHourUnlessTheHostSetsAnotherTime() {
+        String setting = "brix.runtime-shell.endpoints.staff-step-up";
+        assertEquals(Duration.ofMinutes(15), limits(Map.of()).staffStepUp());
+        assertEquals(Duration.ofMinutes(15), limits(Map.of(setting, "")).staffStepUp());
+        assertEquals(Duration.ofMinutes(30), limits(Map.of(setting, "30m")).staffStepUp());
+        // Each has a time of its own.
+        assertEquals(Duration.ofMinutes(5), limits(Map.of(setting, "30m")).platformStepUp());
+        IllegalArgumentException refused =
+            assertThrows(IllegalArgumentException.class, () -> limits(Map.of(setting, "900")));
+        assertTrue(refused.getMessage().contains("staffStepUp must be at least PT1M"), refused.getMessage());
+    }
+
     private static Duration stepUp(Map<String, String> settings) {
+        return limits(settings).platformStepUp();
+    }
+
+    private static EndpointPolicies.Limits limits(Map<String, String> settings) {
         RuntimeShellBootstrapProperties properties = new RuntimeShellBootstrapProperties();
         new Binder(new MapConfigurationPropertySource(settings))
             .bind("brix.runtime-shell", Bindable.ofInstance(properties));
-        return properties.endpointLimits().platformStepUp();
+        return properties.endpointLimits();
     }
 
     @Test

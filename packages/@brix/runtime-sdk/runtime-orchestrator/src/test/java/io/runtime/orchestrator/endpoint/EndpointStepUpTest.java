@@ -45,11 +45,15 @@ class EndpointStepUpTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String PASSKEY = "brix:aal2-phr";
+    private static final String TWO_FACTORS = "brix:aal2";
     private static final String DELICATE = "/api/platform/delicate";
     private static final String CLOSED = "/api/platform/closed";
     private static final String PLAIN = "/api/platform/plain";
     private static final String PERMISSION = "platform:thing:change";
+    private static final String STAFF = "/api/tenant/delicate";
+    private static final String STAFF_PERMISSION = "tenant:thing:change";
     private static final Duration FIVE_MINUTES = Duration.ofMinutes(5);
+    private static final Duration QUARTER_OF_AN_HOUR = Duration.ofMinutes(15);
 
     private final AtomicInteger handled = new AtomicInteger();
     private final AtomicInteger read = new AtomicInteger();
@@ -88,6 +92,39 @@ class EndpointStepUpTest {
         call(dispatcher, DELICATE, confirmed(PASSKEY, now.minus(FIVE_MINUTES).plusSeconds(10)));
 
         assertEquals(2, handled.get());
+    }
+
+    /** The staff of a tenant confirm with their password and a code, and that counts for 15 minutes (identity-auth §12). */
+    @Test
+    void staffAreAskedForBothFactorsOfTheLastQuarterOfAnHour() {
+        DefaultPluginEndpointDispatcher dispatcher = dispatcher();
+        Instant now = Instant.now();
+        Map<String, Map<String, List<String>>> refused = new LinkedHashMap<>();
+        refused.put("a second more than 15 minutes ago",
+            staff(TWO_FACTORS, now.minus(QUARTER_OF_AN_HOUR).minusSeconds(1)));
+        refused.put("just now, with one factor", staff("brix:aal1", now));
+        refused.put("just now, by a token that does not say how", staff(null, now));
+        refused.put("nobody knows when", staff(TWO_FACTORS, null));
+
+        refused.forEach((when, caller) -> assertEquals("auth.step_up_required",
+            assertThrows(EndpointAccessDeniedException.class, () -> call(dispatcher, STAFF, caller), when)
+                .errorCode(), when));
+        assertEquals(0, read.get(), "no part of the request is read");
+
+        call(dispatcher, STAFF, staff(TWO_FACTORS, now.minus(QUARTER_OF_AN_HOUR).plusSeconds(10)));
+        // The level an endpoint names is the lowest that will do (root BRX-RS-SECURITY-015).
+        call(dispatcher, STAFF, staff(PASSKEY, now));
+        assertEquals(2, handled.get());
+    }
+
+    @Test
+    void staffAreToldWhatIsAskedOfThem() {
+        EndpointAccessDeniedException denied = assertThrows(EndpointAccessDeniedException.class,
+            () -> call(dispatcher(), STAFF, staff(TWO_FACTORS, Instant.now().minusSeconds(3600))));
+
+        assertEquals(401, denied.status());
+        assertEquals("Bearer error=\"insufficient_user_authentication\", acr_values=\"brix:aal2\", max_age=\"900\"",
+            denied.challenge());
     }
 
     /** The clock of another host of the platform may be a minute ahead of this one's, and no more. */
@@ -174,8 +211,16 @@ class EndpointStepUpTest {
 
     /** What the protocol adapter forwards for an administrator who confirmed who they are; {@code null} for unsaid. */
     private static Map<String, List<String>> confirmed(String acr, Instant at) {
-        Map<String, List<String>> headers =
-            new LinkedHashMap<>(TestEndpointAccessPolicies.platformCaller("1001", PERMISSION));
+        return confirmed(TestEndpointAccessPolicies.platformCaller("1001", PERMISSION), acr, at);
+    }
+
+    /** The same for the owner of a tenant. */
+    private static Map<String, List<String>> staff(String acr, Instant at) {
+        return confirmed(TestEndpointAccessPolicies.tenantOwner("2001", "7"), acr, at);
+    }
+
+    private static Map<String, List<String>> confirmed(Map<String, List<String>> caller, String acr, Instant at) {
+        Map<String, List<String>> headers = new LinkedHashMap<>(caller);
         if (acr != null) {
             headers.put("x-auth-acr", List.of(acr));
         }
@@ -207,7 +252,8 @@ class EndpointStepUpTest {
         dispatcher.replaceSnapshot(List.of(
             route("test.delicate.v1", DELICATE, policy(PERMISSION, true)),
             route("test.closed.v1", CLOSED, policy("platform:thing:other", true)),
-            route("test.plain.v1", PLAIN, policy(PERMISSION, false))), TenantGrantTable.empty());
+            route("test.plain.v1", PLAIN, policy(PERMISSION, false)),
+            route("test.staff.v1", STAFF, staffPolicy())), TestEndpointAccessPolicies.ownerGrants(STAFF_PERMISSION));
         return dispatcher;
     }
 
@@ -228,6 +274,14 @@ class EndpointStepUpTest {
         return EndpointAccessPolicy.fromDeclaration(authentication,
             Map.of("permissions", List.of(permission), "decision", "all", "resourcePolicyRef", "granted-scope"),
             Map.of("mode", "forbidden"));
+    }
+
+    private static EndpointAccessPolicy staffPolicy() {
+        return EndpointAccessPolicy.fromDeclaration(
+            Map.of("mode", "required", "policyRef", "tenant-actor",
+                "stepUp", Map.of("acr", TWO_FACTORS, "maxAgePolicyRef", "staff-step-up")),
+            Map.of("permissions", List.of(STAFF_PERMISSION), "decision", "all", "resourcePolicyRef", "granted-scope"),
+            Map.of("mode", "required", "sourcePolicyRef", "authenticated-tenant"));
     }
 
     private record Auth(Verified caller) implements AuthCapability {

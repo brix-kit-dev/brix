@@ -18,9 +18,10 @@ The samples `sample-orders` and `sample-shipping` use every part of it. They run
 For each request, in this order (root BRX-RS-MANIFEST-022):
 1. Finds the route: method and path, with literal path segments before variables ([Routes](#routes)).
 2. Starts the call's server span, in a new trace ([Traces](#traces)).
-3. Checks the caller, the tenant context and the permissions the manifest names. It looks only at what the host
-   verified about the caller, never at the request. A call it refuses gets 401 or 403, whatever its request
-   ([Failures](#failures)). A call whose token the host cannot check now never gets this far: it is answered 503.
+3. Checks the caller, the tenant context, the permissions the manifest names and, where it asks for one, the [recent
+   proof of who it is](#a-recent-proof-of-who-it-is). It looks only at what the host verified about the caller, never at
+   the request. A call it refuses gets 401 or 403, whatever its request ([Failures](#failures)). A call whose token the
+   host cannot check now never gets this far: it is answered 503.
 4. Builds the request. Only now does it read the body, once, with every decimal digit; the body has to be JSON:
    `application/json` or `application/*+json`. The request is the body of a `POST`, `PUT` or `PATCH`, which has to be
    a JSON object (`null`, a list or a number is not one), or the query parameters of any other method, together with
@@ -127,25 +128,35 @@ registered names that access with `forbidden`. Only `platform-tenant`, which own
 
 Some operations do great harm in the wrong hands, such as creating a tenant with the session that somebody has left open.
 Their callers prove who they are again when they last did so more than a few minutes ago (root BRX-RS-SECURITY-015). An
-operational module declares it for an endpoint that takes a `platform-token`; a plugin's manifest does not have it yet:
+endpoint declares it with `stepUp`, in `platform-operational.yaml` and, since 3.4.0, in a plugin's manifest:
 
-```yaml title="platform-operational.yaml"
+```yaml title="META-INF/brix/plugin-manifest.yaml"
 authentication:
   mode: required
-  policyRef: platform-token
+  policyRef: tenant-actor
   stepUp:
-    acr: brix:aal2-phr
-    maxAgePolicyRef: platform-step-up
+    acr: brix:aal2
+    maxAgePolicyRef: staff-step-up
 ```
 
-- The time runs from the moment the administrator used their passkey, 5 minutes unless the host sets another time. A
-  session that is renewed is no new proof.
+Each `policyRef` has one way to ask, and the host does not start with any other (identity-auth §12):
+
+| `policyRef` | `acr` | `maxAgePolicyRef` | What it asks for |
+|---|---|---|---|
+| `platform-token` | `brix:aal2-phr` | `platform-step-up` | The administrator's passkey, used in the last 5 minutes |
+| `tenant-actor` | `brix:aal2` | `staff-step-up` | Both factors of somebody of the tenant's staff, their password and a code, completed in the last 15 minutes. A passkey is as good. |
+
+- The time runs from the moment they used their passkey or gave the right code, which comes after the password. The host
+  may set [another time](#host-settings-and-meters). A session that is renewed is no new proof, and neither is a change
+  to another tenant or a second session of the same login.
 - The runtime checks it last of all that concerns access, after the permissions, and before it reads the body or takes the
   `Idempotency-Key`. Whoever has no recent proof gets 401 `auth.step_up_required`, with the challenge of RFC 9470 in
   `WWW-Authenticate`: the `acr_values` and the `max_age` that would do. Nothing has been done. The log says
   `event=endpoint.step_up_required`, with the endpoint and the caller as `actor`.
 - The platform console asks for the passkey in a small window and sends the same call once more, with the same key. The
   page stays as it is, and does nothing for this itself. A script that acts with a console session signs in again first.
+- The tenant console has no such window yet. Until it has one, no endpoint that its pages call should ask for a recent
+  proof: whoever is refused has to sign out first and then sign in, since the login that is open asks for nothing.
 
 Which endpoints of the platform declare it is a list of the super-admin blueprint (BRX-SA-AUTH-007).
 `PlatformAdminEndpointAuthorizationTest` has a copy of it, and a list of the platform administrators' other endpoints. It
@@ -542,6 +553,7 @@ With the OpenTelemetry adapter, the server span is named after the method and th
 | `brix.runtime-shell.endpoints.interactive-write` | `PT15S` |
 | `brix.runtime-shell.endpoints.concurrency` | `64` calls at once, for each endpoint |
 | `brix.runtime-shell.endpoints.platform-step-up` | `PT5M`: how long a platform administrator's passkey counts as [a recent proof](#a-recent-proof-of-who-it-is); 1 minute at least |
+| `brix.runtime-shell.endpoints.staff-step-up` | `PT15M`: how long the password and the code of a tenant's staff count as one; 1 minute at least |
 | `brix.runtime-shell.max-request-body-size` | `1MB` for a request body that the host reads as a stream, see below |
 | `brix.runtime-shell.request-body-timeout` | `30s` that the host waits for a request body in all, see below |
 | `brix.runtime-shell.trusted-proxies` | none: the proxies whose word the host takes for a caller's address, see [Behind a Proxy](./deployment.md#behind-a-proxy) |

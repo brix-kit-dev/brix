@@ -26,7 +26,8 @@ import java.util.Set;
  * idempotency design D73, changed by D300).</p>
  * <p>An endpoint that asks its caller to have proven lately who they are names how lately in
  * {@code authentication.stepUp.maxAgePolicyRef} (root BRX-RS-SECURITY-015): {@value #STEP_UP_PLATFORM}, for a platform
- * administrator, 5 minutes unless the host sets another (identity-auth §12).</p>
+ * administrator, 5 minutes unless the host sets another, or {@value #STEP_UP_STAFF}, for the staff of a tenant, 15
+ * minutes unless the host sets another (identity-auth §12).</p>
  * <p>A name the runtime does not know, or none, stops the host at startup.</p>
  *
  * @author Runtime SDK Team
@@ -48,6 +49,9 @@ public final class EndpointPolicies {
 
     /** How long ago at most a platform administrator has used their passkey. */
     public static final String STEP_UP_PLATFORM = "platform-step-up";
+
+    /** How long ago at most somebody of a tenant's staff has signed in or confirmed who they are. */
+    public static final String STEP_UP_STAFF = "staff-step-up";
 
     private static final Duration RETENTION = Duration.ofHours(24);
 
@@ -95,9 +99,9 @@ public final class EndpointPolicies {
      * @throws IllegalArgumentException when the runtime does not know it
      */
     static String stepUp(String policyRef) {
-        if (!STEP_UP_PLATFORM.equals(policyRef)) {
+        if (!STEP_UP_PLATFORM.equals(policyRef) && !STEP_UP_STAFF.equals(policyRef)) {
             throw new IllegalArgumentException("unknown endpoint step-up policy '" + policyRef + "'; the runtime knows "
-                + STEP_UP_PLATFORM);
+                + STEP_UP_PLATFORM + " and " + STEP_UP_STAFF);
         }
         return policyRef;
     }
@@ -111,11 +115,12 @@ public final class EndpointPolicies {
      * @param concurrency how many calls each endpoint runs at once
      * @param platformStepUp how long ago at most the caller of an endpoint with {@value #STEP_UP_PLATFORM} has proven
      *        who they are
+     * @param staffStepUp the same for {@value #STEP_UP_STAFF}
      */
     public record Limits(Duration maxDeadline, Duration interactiveRead, Duration interactiveWrite, int concurrency,
-            Duration platformStepUp) {
+            Duration platformStepUp, Duration staffStepUp) {
 
-        /** Whoever has just used their passkey needs the time to do what they were asked it for. */
+        /** Whoever has just proven who they are needs the time to do what they were asked it for. */
         private static final Duration SHORTEST_STEP_UP = Duration.ofMinutes(1);
 
         /**
@@ -130,23 +135,22 @@ public final class EndpointPolicies {
             if (concurrency < 1) {
                 throw new IllegalArgumentException("concurrency must be at least 1");
             }
-            if (platformStepUp == null || platformStepUp.compareTo(SHORTEST_STEP_UP) < 0) {
-                throw new IllegalArgumentException("platformStepUp must be at least " + SHORTEST_STEP_UP + ", not "
-                    + platformStepUp);
-            }
+            requireStepUp(platformStepUp, "platformStepUp");
+            requireStepUp(staffStepUp, "staffStepUp");
         }
 
         /**
          * Returns the defaults under the host's endpoint deadline.
          *
          * @param maxDeadline the host's endpoint deadline
-         * @return interactive reads 10 s and writes 15 s, each no longer than the deadline, 64 calls at once, and a
-         *         platform administrator's passkey used at most 5 minutes ago where an endpoint asks for it
+         * @return interactive reads 10 s and writes 15 s, each no longer than the deadline, 64 calls at once, and where
+         *         an endpoint asks for a recent proof, a platform administrator's of at most 5 minutes ago and that of a
+         *         tenant's staff of at most 15
          */
         public static Limits defaults(Duration maxDeadline) {
             requirePositive(maxDeadline, "maxDeadline");
             return new Limits(maxDeadline, atMost(Duration.ofSeconds(10), maxDeadline),
-                atMost(Duration.ofSeconds(15), maxDeadline), 64, Duration.ofMinutes(5));
+                atMost(Duration.ofSeconds(15), maxDeadline), 64, Duration.ofMinutes(5), Duration.ofMinutes(15));
         }
 
         /**
@@ -166,12 +170,17 @@ public final class EndpointPolicies {
         /**
          * Returns how long ago at most the caller has proven who they are.
          *
-         * @param policy a policy {@link EndpointPolicies#stepUp(String)} accepted, so far the platform's only
+         * @param policy a policy {@link EndpointPolicies#stepUp(String)} accepted
          * @return how long ago
          */
         Duration maxAge(String policy) {
-            stepUp(policy);
-            return platformStepUp;
+            return STEP_UP_STAFF.equals(stepUp(policy)) ? staffStepUp : platformStepUp;
+        }
+
+        private static void requireStepUp(Duration value, String name) {
+            if (value == null || value.compareTo(SHORTEST_STEP_UP) < 0) {
+                throw new IllegalArgumentException(name + " must be at least " + SHORTEST_STEP_UP + ", not " + value);
+            }
         }
 
         private static Duration atMost(Duration value, Duration cap) {

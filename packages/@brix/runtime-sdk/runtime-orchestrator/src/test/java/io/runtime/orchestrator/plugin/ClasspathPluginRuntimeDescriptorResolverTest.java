@@ -314,6 +314,21 @@ class ClasspathPluginRuntimeDescriptorResolverTest {
     }
 
     @Test
+    void aPluginsEndpointAsksItsStaffToConfirmWhoTheyAreAndAWrongWordForItStopsTheHost() {
+        // Root BRX-RS-SECURITY-015, multi-tenant §9.8.2.
+        PluginManifest.Route route = completeRoute();
+
+        assertEquals(Optional.empty(), endpoint("plugin-x", route).accessPolicy().stepUp());
+        route.setAuthentication(Map.of("mode", "required", "policyRef", "tenant-actor",
+            "stepUp", Map.of("acr", "brix:aal2", "maxAgePolicyRef", "staff-step-up")));
+        assertEquals(Optional.of(new EndpointAccessPolicy.StepUp("brix:aal2", "staff-step-up")),
+            endpoint("plugin-x", route).accessPolicy().stepUp());
+        route.setAuthentication(Map.of("mode", "required", "policyRef", "tenant-actor",
+            "stepUp", Map.of("acr", "brix:aal2", "maxAgePolicyRef", "PT15M")));
+        assertRefused("unknown endpoint step-up policy 'PT15M'", "plugin-x", route);
+    }
+
+    @Test
     void aPluginThatWouldChangePublicDataWithoutAPermissionIsRefused() {
         // Multi-tenant BRX-TENANT-AUTHZ-011; standard-link plan D300.
         PluginManifest.Route route = completeRoute();

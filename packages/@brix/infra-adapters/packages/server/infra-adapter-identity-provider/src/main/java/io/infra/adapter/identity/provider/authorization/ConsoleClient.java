@@ -17,7 +17,7 @@ public enum ConsoleClient {
 
     /** Staff of the tenants, in the tenant that the login selected, always with two factors. */
     TENANT("tenant-console", "/bff", "/auth/login", "/auth/error", null, HostedLoginAuthentication.CONTEXT_ACTOR,
-            Set.of("brix:aal2", AuthenticationContext.PHISHING_RESISTANT)),
+            Set.of(AuthenticationContext.TWO_FACTORS, AuthenticationContext.PHISHING_RESISTANT)),
     /** The platform's administrators, in no tenant, every time with a phishing-resistant authenticator. */
     PLATFORM("platform-console", "/bff/platform", "/auth/platform/login", "/auth/platform/error",
             "/auth/platform/verified", HostedLoginAuthentication.CONTEXT_PLATFORM, Set.of(AuthenticationContext.PHISHING_RESISTANT));

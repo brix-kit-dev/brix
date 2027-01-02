@@ -114,6 +114,23 @@ All notable changes to Brix Framework are documented here.
   - A host of the version before calls these links invalid. To do while both run: open the link again later.
   - The internal contract `TenantAdministration` is 6.0.0 without `acceptFirstOwnerInvitation`, which only platform-tenant
     itself called, and platform-admin requires `>=6.0.0 <7.0.0`.
+- **A plugin's endpoint can ask its staff for a recent proof of who they are** (root BRX-RS-SECURITY-015, multi-tenant
+  §9.8.2, identity-auth BRX-IA-MFA-004 and §12). The manifest takes `authentication.stepUp` for a `tenant-actor`
+  endpoint, with `acr: brix:aal2` and `maxAgePolicyRef: staff-step-up`. Whoever completed password and code more than 15
+  minutes ago gets 401 `auth.step_up_required` with the challenge of RFC 9470, before the body, the
+  `Idempotency-Key` and the handler. See
+  [A recent proof of who it is](../guides/endpoints.md#a-recent-proof-of-who-it-is).
+  - `platform-token` keeps `brix:aal2-phr` with `platform-step-up`, in a plugin's manifest, too. Any other pair, and a
+    `stepUp` for any other caller, stops the host at its start.
+  - A passkey is as good as a password and a code. A renewed session or a change to another tenant is no new proof.
+  - `brix.runtime-shell.endpoints.staff-step-up` sets another time than 15 minutes, 1 minute at least.
+  - No endpoint of the platform's own plugins asks for it yet, and none that a page of the staff console calls should:
+    that console cannot take the proof so far. Whoever is refused there has to sign out first and then sign in.
+  - The record `EndpointPolicies.Limits` has one more component, `staffStepUp`. `Limits.defaults` is as before.
+  - To do in a host with an authentication adapter of its own: give staff `getAcr()` and `getAuthTime()`, too. Such an
+    endpoint refuses everybody otherwise.
+  - `AuthenticationContext.TWO_FACTORS` is the level `brix:aal2`.
+  - An earlier host refuses a manifest with `stepUp`: bring the hosts to this version first, then such a plugin.
 - **A read-only view of the host's messages for platform operational modules** (root BRX-RS-HOST-025, runtime-shell
   3.8.0). A module that lists `runtime.message-view` under `privileges.allowlist` of its `platform-operational.yaml`
   gets `context.runtimeView().messages()`, a `RuntimeMessageView`. Without the privilege the call fails with

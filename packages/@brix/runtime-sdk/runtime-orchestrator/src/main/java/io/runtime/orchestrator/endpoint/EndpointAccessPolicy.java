@@ -41,8 +41,9 @@ import io.runtime.sdk.capability.JwtIssuerCapability.AuthenticationContext;
  * endpoint without permissions says why it needs none: its resource policy is {@link ResourcePolicy#PUBLIC_DATA} or
  * {@link ResourcePolicy#REQUEST_CREDENTIAL}.</p>
  *
- * <p>{@code authentication.stepUp} asks that the caller has proven lately who they are (root BRX-RS-SECURITY-015). A
- * plugin's manifest has no such field yet: only the platform's own administrators are asked.</p>
+ * <p>{@code authentication.stepUp} asks that the caller has proven lately who they are (root BRX-RS-SECURITY-015):
+ * the platform's administrators with their passkey, the staff of a tenant with both of their factors. Nobody else is
+ * asked yet.</p>
  *
  * @param authentication declared authentication mode
  * @param tokenPolicy the token the endpoint takes
@@ -91,9 +92,8 @@ public record EndpointAccessPolicy(
             throw new IllegalArgumentException("authentication.policyRef '" + tokenPolicy.value()
                 + "' requires authentication.mode=" + tokenPolicy.mode().value());
         }
-        if (stepUp.isPresent() && tokenPolicy != TokenPolicy.PLATFORM_TOKEN) {
-            throw new IllegalArgumentException("authentication.stepUp is for authentication.policyRef '"
-                + TokenPolicy.PLATFORM_TOKEN.value() + "', not for '" + tokenPolicy.value() + "'");
+        if (stepUp.isPresent()) {
+            requireStepUpOf(tokenPolicy, stepUp.get());
         }
         if (decision.isPresent() == permissions.isEmpty()) {
             throw new IllegalArgumentException(
@@ -178,6 +178,24 @@ public record EndpointAccessPolicy(
                 + ": an endpoint that changes public data asks for a permission");
         }
         return this;
+    }
+
+    /** Each is asked for what everybody of their kind signs in with, and for as long as it counts (identity-auth §12). */
+    private static void requireStepUpOf(TokenPolicy tokenPolicy, StepUp asked) {
+        StepUp takes = switch (tokenPolicy) {
+            case PLATFORM_TOKEN ->
+                new StepUp(AuthenticationContext.PHISHING_RESISTANT, EndpointPolicies.STEP_UP_PLATFORM);
+            case TENANT_ACTOR -> new StepUp(AuthenticationContext.TWO_FACTORS, EndpointPolicies.STEP_UP_STAFF);
+            default -> throw new IllegalArgumentException("authentication.policyRef '" + tokenPolicy.value()
+                + "' does not take authentication.stepUp; '" + TokenPolicy.PLATFORM_TOKEN.value() + "' and '"
+                + TokenPolicy.TENANT_ACTOR.value() + "' do");
+        };
+        if (!asked.equals(takes)) {
+            throw new IllegalArgumentException("authentication.policyRef '" + tokenPolicy.value()
+                + "' takes authentication.stepUp with acr '" + takes.acr() + "' and maxAgePolicyRef '"
+                + takes.maxAgePolicyRef() + "', not with acr '" + asked.acr() + "' and maxAgePolicyRef '"
+                + asked.maxAgePolicyRef() + "'");
+        }
     }
 
     private static Optional<StepUp> stepUp(Map<String, ?> authentication) {
@@ -265,13 +283,13 @@ public record EndpointAccessPolicy(
 
     /**
      * What a caller has proven lately, declared by {@code authentication.stepUp} (root BRX-RS-SECURITY-015). The
-     * Dispatcher answers {@code auth.step_up_required} to whoever has not, and the console asks them to confirm who they
-     * are and sends the call again.
+     * Dispatcher answers {@code auth.step_up_required} to whoever has not; they confirm who they are, and the call is
+     * sent again.
      *
-     * @param acr how strongly, compared as a whole: {@code brix:aal2-phr}, a passkey or a hardware security key, is the
-     *        only level the runtime takes here
-     * @param maxAgePolicyRef how long ago at most: {@value EndpointPolicies#STEP_UP_PLATFORM}, whose length the host's
-     *        security profile sets
+     * @param acr how strongly at least: {@code brix:aal2-phr}, a passkey or a hardware security key, or
+     *        {@code brix:aal2}, two factors
+     * @param maxAgePolicyRef how long ago at most: {@value EndpointPolicies#STEP_UP_PLATFORM} or
+     *        {@value EndpointPolicies#STEP_UP_STAFF}, whose lengths the host's security profile sets
      */
     public record StepUp(String acr, String maxAgePolicyRef) {
 
@@ -279,11 +297,22 @@ public record EndpointAccessPolicy(
          * Checks that the runtime knows both.
          */
         public StepUp {
-            if (!AuthenticationContext.PHISHING_RESISTANT.equals(acr)) {
-                throw new IllegalArgumentException("authentication.stepUp.acr '" + acr + "' is not "
-                    + AuthenticationContext.PHISHING_RESISTANT);
+            if (!AuthenticationContext.PHISHING_RESISTANT.equals(acr)
+                    && !AuthenticationContext.TWO_FACTORS.equals(acr)) {
+                throw new IllegalArgumentException("authentication.stepUp.acr '" + acr + "' is neither "
+                    + AuthenticationContext.PHISHING_RESISTANT + " nor " + AuthenticationContext.TWO_FACTORS);
             }
             maxAgePolicyRef = EndpointPolicies.stepUp(maxAgePolicyRef);
+        }
+
+        /**
+         * Returns whether a login of this level is strong enough. A passkey is two factors, too.
+         *
+         * @param proven the level that the caller's verified token names
+         * @return {@code true} for the level asked for and a stronger one
+         */
+        boolean metBy(String proven) {
+            return acr.equals(proven) || AuthenticationContext.PHISHING_RESISTANT.equals(proven);
         }
     }
 

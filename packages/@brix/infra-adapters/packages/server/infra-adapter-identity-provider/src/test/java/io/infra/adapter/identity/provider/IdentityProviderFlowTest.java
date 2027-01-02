@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
 import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -300,10 +301,13 @@ class IdentityProviderFlowTest {
         BffSession original = sessions.find(sessionId).orElseThrow();
         String firstJti = (String) apiClaims(browser.get(ISSUER + "/api/test/whoami")).get("jti");
 
+        secondAfter(original);
         sessions.save(sessionId, expire(original));
         Map<String, Object> renewed = apiClaims(browser.get(ISSUER + "/api/test/whoami"));
         assertThat(renewed.get("jti")).isNotEqualTo(firstJti);
         assertThat(renewed).containsEntry("sid", original.sid());
+        assertThat(provenAt(renewed)).as("a renewal is no new proof (root BRX-RS-SECURITY-015)")
+                .isEqualTo(provenAt(original));
         assertThat(sessions.find(sessionId).orElseThrow().refreshToken()).isNotEqualTo(original.refreshToken());
 
         tenants.active = false;
@@ -413,6 +417,7 @@ class IdentityProviderFlowTest {
 
         assertThat(browser.post(ISSUER + "/bff/switch", body).status()).as("CSRF header required").isEqualTo(403);
         tenants.discoveries.clear();
+        secondAfter(before);
         Browser.Response started = browser.post(ISSUER + "/bff/switch", body, "X-Brix-CSRF", csrf);
         assertThat(tenants.discoveries).as("the audit of the switch names its entry (multi-tenant §6.3)")
                 .extracting(DiscoveryContext::purpose, DiscoveryContext::client)
@@ -437,8 +442,10 @@ class IdentityProviderFlowTest {
         assertThat(after.sid()).as("the same login session, a new token family").isEqualTo(before.sid());
         assertThat(tokenRequest("grant_type=refresh_token&refresh_token=" + before.refreshToken()).statusCode())
                 .as("the previous family ends with the switch").isEqualTo(400);
-        assertThat(apiClaims(browser.get(ISSUER + "/api/test/whoami")))
-                .containsEntry("cid", TestCapabilities.MULTI_CONTEXT_B).containsEntry("mtype", "OWNER");
+        Map<String, Object> switched = apiClaims(browser.get(ISSUER + "/api/test/whoami"));
+        assertThat(switched).containsEntry("cid", TestCapabilities.MULTI_CONTEXT_B).containsEntry("mtype", "OWNER");
+        assertThat(provenAt(switched)).as("a switch is no new proof (root BRX-RS-SECURITY-015)")
+                .isEqualTo(provenAt(before));
     }
 
     /** The switch gives back the refresh token that it knows, and that one has just been replaced. Nobody stole it. */
@@ -489,6 +496,23 @@ class IdentityProviderFlowTest {
         browser.get(code.location());
         assertThat(browser.get(ISSUER + "/bff/session").json().at("/context/tenantId").asString())
                 .as("the login session kept its context").isEqualTo(String.valueOf(TestCapabilities.TENANT_ID));
+    }
+
+    /** The login session answers without asking for anything, so the new console session is as old as the first one. */
+    @Test
+    void aNewConsoleSessionOfTheSameLoginIsNoNewProof() {
+        Browser browser = loggedIn();
+        String firstId = browser.cookies.get(BffCookies.SESSION);
+        BffSession first = sessions.find(firstId).orElseThrow();
+        secondAfter(first);
+
+        Browser.Response code = browser.get(browser.get(ISSUER + "/bff/login").location(), "Accept", "text/html");
+        browser.get(code.location());
+
+        String secondId = browser.cookies.get(BffCookies.SESSION);
+        assertThat(secondId).isNotEqualTo(firstId);
+        assertThat(provenAt(sessions.find(secondId).orElseThrow())).as("root BRX-RS-SECURITY-015")
+                .isEqualTo(provenAt(first));
     }
 
     @Test
@@ -853,6 +877,23 @@ class IdentityProviderFlowTest {
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    /** When the holder of a token proved who they are, in seconds. */
+    private static long provenAt(Map<String, Object> claims) {
+        return ((Number) claims.get("auth_time")).longValue();
+    }
+
+    private static long provenAt(BffSession session) {
+        return provenAt(ApiProbe.claims("Bearer " + session.accessToken()));
+    }
+
+    /** Waits until a proof given now would have another time than that of the session, which counts in seconds. */
+    private static void secondAfter(BffSession session) {
+        long wait = (provenAt(session) + 1) * 1000 - System.currentTimeMillis();
+        assertThat(wait).as("milliseconds to wait").isLessThanOrEqualTo(1000);
+        LockSupport.parkNanos(Math.max(0, wait + 1) * 1_000_000);
+        assertThat(System.currentTimeMillis() / 1000).isGreaterThan(provenAt(session));
     }
 
     /** The same session with an access token that has run out. */

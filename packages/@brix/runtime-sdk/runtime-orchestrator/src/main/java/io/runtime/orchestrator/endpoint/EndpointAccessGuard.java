@@ -148,7 +148,7 @@ final class EndpointAccessGuard {
     private static void requireStepUp(EndpointRoute route, EndpointAccessPolicy.StepUp asked, Caller caller,
             Duration maxAge) {
         Instant now = Instant.now();
-        boolean strongly = caller.acr().filter(asked.acr()::equals).isPresent();
+        boolean strongly = caller.acr().filter(asked::metBy).isPresent();
         boolean lately = caller.authTime()
             .filter(at -> !at.isBefore(now.minus(maxAge)) && !at.isAfter(now.plus(CLOCK_SKEW))).isPresent();
         if (!strongly || !lately) {

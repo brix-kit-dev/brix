@@ -464,7 +464,18 @@
       "required": ["mode", "policyRef"],
       "properties": {
         "mode": { "enum": ["required", "anonymous"] },
-        "policyRef": { "type": "string", "minLength": 1 }
+        "policyRef": { "type": "string", "minLength": 1 },
+        "stepUp": { "$ref": "#/definitions/stepUp" }
+      }
+    },
+    "stepUp": {
+      "type": "object",
+      "description": "What the caller has proven lately, before the handler runs: how strongly, and the policy that says how long ago at most.",
+      "additionalProperties": false,
+      "required": ["acr", "maxAgePolicyRef"],
+      "properties": {
+        "acr": { "type": "string", "minLength": 1 },
+        "maxAgePolicyRef": { "type": "string", "minLength": 1 }
       }
     },
     "authorization": {

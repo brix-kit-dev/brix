@@ -176,6 +176,12 @@ public interface JwtIssuerCapability {
      */
     record AuthenticationContext(String acr, List<String> amr, Instant authTime, String sid) {
 
+        /**
+         * The level of two factors, such as a password and a code (identity-auth {@code BRX-IA-MFA-001}).
+         *
+         * @since 3.4.0
+         */
+        public static final String TWO_FACTORS = "brix:aal2";
         /** The level of a passkey or a hardware security key (identity-auth {@code BRX-IA-MFA-001}). */
         public static final String PHISHING_RESISTANT = "brix:aal2-phr";
         private static final Set<String> KEYS = Set.of("hwk", "swk");

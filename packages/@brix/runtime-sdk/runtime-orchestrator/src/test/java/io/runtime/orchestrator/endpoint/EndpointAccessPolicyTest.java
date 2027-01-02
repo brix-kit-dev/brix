@@ -155,8 +155,8 @@ class EndpointAccessPolicyTest {
         Map<Object, String> refused = new LinkedHashMap<>();
         refused.put(Map.of("maxAgePolicyRef", "platform-step-up"), "authentication.stepUp.acr");
         refused.put(Map.of("acr", "brix:aal2-phr"), "endpoint step-up policy ''");
-        refused.put(Map.of("acr", "brix:aal2", "maxAgePolicyRef", "platform-step-up"),
-            "authentication.stepUp.acr 'brix:aal2'");
+        refused.put(Map.of("acr", "brix:aal1", "maxAgePolicyRef", "platform-step-up"),
+            "authentication.stepUp.acr 'brix:aal1'");
         refused.put(Map.of("acr", "brix:aal2-phr", "maxAgePolicyRef", "PT5M"), "endpoint step-up policy 'PT5M'");
         refused.put(Map.of("acr", "brix:aal2-phr", "maxAgePolicyRef", 300), "maxAgePolicyRef must be a string");
         refused.put("brix:aal2-phr", "authentication.stepUp must be a section");
@@ -166,18 +166,45 @@ class EndpointAccessPolicyTest {
     }
 
     @Test
-    void onlyAPlatformAdministratorIsAskedToConfirmWhoTheyAre() {
-        // The staff of a tenant are asked by a policy of their own, 15 minutes, with identity-auth M2.
-        Map<String, Object> asked = Map.of("acr", "brix:aal2-phr", "maxAgePolicyRef", "platform-step-up");
+    void administratorsAndStaffAreEachAskedInTheirOwnWay() {
+        // Identity-auth §12: the platform takes a passkey of the last 5 minutes and nothing else (root S-19), a tenant's
+        // staff confirm with a password and a code, which they all have, and it counts for 15 minutes.
+        Map<String, Object> administrators = Map.of("acr", "brix:aal2-phr", "maxAgePolicyRef", "platform-step-up");
+        Map<String, Object> staff = Map.of("acr", "brix:aal2", "maxAgePolicyRef", "staff-step-up");
+        assertEquals(Optional.of(new EndpointAccessPolicy.StepUp("brix:aal2", "staff-step-up")),
+            EndpointAccessPolicy.fromDeclaration(askingFor("tenant-actor", staff), PERMISSION, TOKENS_TENANT).stepUp());
 
-        for (String token : List.of("tenant-actor", "tenant-subject")) {
-            assertRefused("authentication.stepUp", askingFor(token, asked), PERMISSION, TOKENS_TENANT);
+        String platformTakes = "'platform-token' takes authentication.stepUp with acr 'brix:aal2-phr' and "
+            + "maxAgePolicyRef 'platform-step-up'";
+        String staffTakes = "'tenant-actor' takes authentication.stepUp with acr 'brix:aal2' and "
+            + "maxAgePolicyRef 'staff-step-up'";
+        for (Map<String, Object> other : List.of(staff,
+                Map.<String, Object>of("acr", "brix:aal2", "maxAgePolicyRef", "platform-step-up"),
+                Map.<String, Object>of("acr", "brix:aal2-phr", "maxAgePolicyRef", "staff-step-up"))) {
+            assertRefused(platformTakes, askingFor("platform-token", other), PERMISSION, NO_TENANT);
         }
-        assertRefused("authentication.stepUp", askingFor("bootstrap-setup", asked), PERMISSION, NO_TENANT);
-        assertRefused("authentication.stepUp", askingFor("identity-token", asked),
-            Map.of("resourcePolicyRef", "request-credential"), NO_TENANT);
-        assertRefused("authentication.stepUp",
-            Map.of("mode", "anonymous", "policyRef", "approved-anonymous", "stepUp", asked), PUBLIC_DATA, NO_TENANT);
+        for (Map<String, Object> other : List.of(administrators,
+                Map.<String, Object>of("acr", "brix:aal2", "maxAgePolicyRef", "platform-step-up"),
+                Map.<String, Object>of("acr", "brix:aal2-phr", "maxAgePolicyRef", "staff-step-up"))) {
+            assertRefused(staffTakes, askingFor("tenant-actor", other), PERMISSION, TOKENS_TENANT);
+        }
+    }
+
+    @Test
+    void nobodyElseIsAskedToConfirmWhoTheyAre() {
+        for (Map<String, Object> asked : List.of(
+                Map.<String, Object>of("acr", "brix:aal2-phr", "maxAgePolicyRef", "platform-step-up"),
+                Map.<String, Object>of("acr", "brix:aal2", "maxAgePolicyRef", "staff-step-up"))) {
+            assertRefused("does not take authentication.stepUp", askingFor("tenant-subject", asked), PERMISSION,
+                TOKENS_TENANT);
+            assertRefused("does not take authentication.stepUp", askingFor("bootstrap-setup", asked), PERMISSION,
+                NO_TENANT);
+            assertRefused("does not take authentication.stepUp", askingFor("identity-token", asked),
+                Map.of("resourcePolicyRef", "request-credential"), NO_TENANT);
+            assertRefused("does not take authentication.stepUp",
+                Map.of("mode", "anonymous", "policyRef", "approved-anonymous", "stepUp", asked), PUBLIC_DATA,
+                NO_TENANT);
+        }
     }
 
     private static Map<String, Object> askingFor(String tokenPolicy, Object stepUp) {

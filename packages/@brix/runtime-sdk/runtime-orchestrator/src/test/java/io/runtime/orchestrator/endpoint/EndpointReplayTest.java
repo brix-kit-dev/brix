@@ -15,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -310,6 +311,28 @@ class EndpointReplayTest {
         // Root BRX-RS-MANIFEST-022: authentication comes before the idempotency admission.
         assertThrows(EndpointAccessDeniedException.class,
             () -> dispatcher().invoke("POST", PATH, bodyOf(LAMP), Map.of(), Map.of(), NO_TRACE));
+    }
+
+    /** Root BRX-RS-SECURITY-015: whoever confirms who they are sends the same call again, with the same key. */
+    @Test
+    void whoHasToConfirmWhoTheyAreUsesNoKey() {
+        DefaultPluginEndpointDispatcher dispatcher = dispatcher(route(contract(201),
+            EndpointAccessPolicy.fromDeclaration(
+                Map.of("mode", "required", "policyRef", "tenant-actor",
+                    "stepUp", Map.of("acr", "brix:aal2", "maxAgePolicyRef", "staff-step-up")),
+                Map.of("permissions", List.of(CREATE), "decision", "all", "resourcePolicyRef", "granted-scope"),
+                Map.of("mode", "required", "sourcePolicyRef", "authenticated-tenant"))), Duration.ofSeconds(5));
+        Map<String, List<String>> caller = new LinkedHashMap<>(caller("k-1"));
+
+        assertEquals("auth.step_up_required", assertThrows(EndpointAccessDeniedException.class,
+            () -> dispatcher.invoke("POST", PATH, bodyOf(LAMP), Map.of(), caller, NO_TRACE)).errorCode());
+        assertEquals(0, unitOfWork.began);
+        assertTrue(records.committed.isEmpty());
+
+        caller.put("x-auth-acr", List.of("brix:aal2"));
+        caller.put("x-auth-time", List.of(Instant.now().toString()));
+        assertEquals(201, dispatcher.invoke("POST", PATH, bodyOf(LAMP), Map.of(), caller, NO_TRACE).status());
+        assertEquals(List.of("step_up_required", "ok"), outcomes);
     }
 
     @Test

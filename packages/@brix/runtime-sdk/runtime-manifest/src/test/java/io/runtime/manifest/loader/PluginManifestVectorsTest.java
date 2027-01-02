@@ -417,7 +417,7 @@ class PluginManifestVectorsTest {
 
     /**
      * An endpoint's policy sections take their own fields only. The runtime would not act on any other, so it must not
-     * look declared: a second name of the resource policy, a tenant source in words, a step-up it does not enforce
+     * look declared: a second name of the resource policy, a tenant source in words, a step-up outside its section
      * (root BRX-RS-SECURITY-015), a limit of the endpoint's own.
      */
     @ParameterizedTest(name = "{0}.{1}")
@@ -433,6 +433,28 @@ class PluginManifestVectorsTest {
         String path = "endpoints.provides[0]." + section;
         assertRefused(with(path, field, JsonNodeFactory.instance.stringNode("sample-plugin.thing")),
             path + "." + field);
+    }
+
+    /** Root BRX-RS-SECURITY-015: how strongly and how lately the caller has proven who they are, both or neither. */
+    @Test
+    void anEndpointMayAskForARecentProofInFull() {
+        String path = "endpoints.provides[0].authentication";
+        ObjectNode asked = JsonNodeFactory.instance.objectNode().put("acr", "brix:aal2")
+            .put("maxAgePolicyRef", "staff-step-up");
+
+        PluginManifest manifest = loader.loadFromString(with(path, "stepUp", asked));
+        assertThat(manifest.getEndpoints().getProvides().get(0).getAuthentication().get("stepUp"))
+            .isEqualTo(Map.of("acr", "brix:aal2", "maxAgePolicyRef", "staff-step-up"));
+
+        for (String field : List.of("acr", "maxAgePolicyRef")) {
+            ObjectNode half = asked.deepCopy();
+            half.remove(field);
+            assertRefused(with(path, "stepUp", half), path + ".stepUp." + field);
+            assertRefused(with(path, "stepUp", asked.deepCopy().put(field, "")), path + ".stepUp." + field);
+        }
+        assertRefused(with(path, "stepUp", asked.deepCopy().put("maxAge", "PT15M")), path + ".stepUp.maxAge");
+        assertRefused(with(path, "stepUp", JsonNodeFactory.instance.stringNode("brix:aal2")), path + ".stepUp");
+        assertRefused(with(path, "stepUp", JsonNodeFactory.instance.nullNode()), path + ".stepUp");
     }
 
     /** The runtime verifies whoever calls, or the platform has approved the endpoint for anybody: nothing between. */

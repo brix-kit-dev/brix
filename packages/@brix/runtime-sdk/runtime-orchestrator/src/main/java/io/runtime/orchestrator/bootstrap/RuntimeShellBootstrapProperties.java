@@ -306,9 +306,9 @@ public class RuntimeShellBootstrapProperties implements InitializingBean {
     /**
      * Returns the endpoint limits these properties describe.
      * @return the deadlines of the three timeout policies, the per-endpoint concurrency, and how long ago at most a
-     *     platform administrator has used their passkey where an endpoint asks for it
-     * @throws IllegalArgumentException when a deadline is not positive or exceeds the endpoint deadline, or that time
-     *     is shorter than a minute
+     *     platform administrator or somebody of a tenant's staff has proven who they are where an endpoint asks for it
+     * @throws IllegalArgumentException when a deadline is not positive or exceeds the endpoint deadline, or one of
+     *     these times is shorter than a minute
      */
     public io.runtime.orchestrator.endpoint.EndpointPolicies.Limits endpointLimits() {
         java.time.Duration cap = java.time.Duration.ofMillis(endpointDeadlineMillis);
@@ -319,7 +319,8 @@ public class RuntimeShellBootstrapProperties implements InitializingBean {
             configured.getInteractiveRead() != null ? configured.getInteractiveRead() : defaults.interactiveRead(),
             configured.getInteractiveWrite() != null ? configured.getInteractiveWrite() : defaults.interactiveWrite(),
             configured.getConcurrency() != null ? configured.getConcurrency() : defaults.concurrency(),
-            configured.getPlatformStepUp() != null ? configured.getPlatformStepUp() : defaults.platformStepUp());
+            configured.getPlatformStepUp() != null ? configured.getPlatformStepUp() : defaults.platformStepUp(),
+            configured.getStaffStepUp() != null ? configured.getStaffStepUp() : defaults.staffStepUp());
     }
 
     /**
@@ -338,6 +339,9 @@ public class RuntimeShellBootstrapProperties implements InitializingBean {
 
         /** The length of step-up policy {@code platform-step-up}; 5 minutes, at least one. */
         private java.time.Duration platformStepUp;
+
+        /** The length of step-up policy {@code staff-step-up}; 15 minutes, at least one. */
+        private java.time.Duration staffStepUp;
 
         /**
          * Returns the deadline of {@code interactive-read}.
@@ -401,6 +405,22 @@ public class RuntimeShellBootstrapProperties implements InitializingBean {
          */
         public void setPlatformStepUp(java.time.Duration platformStepUp) {
             this.platformStepUp = platformStepUp;
+        }
+
+        /**
+         * Returns how long ago at most the staff of a tenant have proven who they are where an endpoint asks for it.
+         * @return the time, or {@code null} for the default
+         */
+        public java.time.Duration getStaffStepUp() {
+            return staffStepUp;
+        }
+
+        /**
+         * Sets how long ago at most the staff of a tenant have proven who they are where an endpoint asks for it.
+         * @param staffStepUp the time
+         */
+        public void setStaffStepUp(java.time.Duration staffStepUp) {
+            this.staffStepUp = staffStepUp;
         }
     }
 

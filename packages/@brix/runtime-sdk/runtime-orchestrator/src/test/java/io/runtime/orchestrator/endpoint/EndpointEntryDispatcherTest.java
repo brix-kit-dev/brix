@@ -81,7 +81,7 @@ class EndpointEntryDispatcherTest {
     void eachCallHasTheDeadlineOfItsEndpointsTimeoutPolicy() {
         DefaultPluginEndpointDispatcher dispatcher = dispatcher(
             new EndpointPolicies.Limits(Duration.ofSeconds(30), Duration.ofSeconds(2), Duration.ofSeconds(4), 64,
-                Duration.ofMinutes(5)),
+                Duration.ofMinutes(5), Duration.ofMinutes(15)),
             EndpointTracing.NOOP, EndpointMetrics.NOOP);
         Map<String, Instant> deadlines = new ConcurrentHashMap<>();
         Function<EndpointInvocation<ObjectNode>, Object> record = invocation -> {
@@ -114,7 +114,7 @@ class EndpointEntryDispatcherTest {
             EndpointPolicies.Limits.defaults(Duration.ofSeconds(30)).deadline("interactive-read"));
         assertEquals(64, capped.concurrency());
         assertThrows(IllegalArgumentException.class, () -> new EndpointPolicies.Limits(Duration.ofSeconds(5),
-            Duration.ofSeconds(6), Duration.ofSeconds(5), 64, Duration.ofMinutes(5)));
+            Duration.ofSeconds(6), Duration.ofSeconds(5), 64, Duration.ofMinutes(5), Duration.ofMinutes(15)));
         for (String unknown : new String[] {"interactive-forever", "", null}) {
             assertThrows(IllegalArgumentException.class, () -> TestEndpointContracts.any(unknown));
         }
@@ -125,7 +125,7 @@ class EndpointEntryDispatcherTest {
         RecordingMetrics metrics = new RecordingMetrics();
         DefaultPluginEndpointDispatcher dispatcher = dispatcher(
             new EndpointPolicies.Limits(Duration.ofSeconds(30), Duration.ofSeconds(10), Duration.ofSeconds(15), 1,
-                Duration.ofMinutes(5)),
+                Duration.ofMinutes(5), Duration.ofMinutes(15)),
             EndpointTracing.NOOP, metrics);
         CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);

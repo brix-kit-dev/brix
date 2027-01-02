@@ -45,6 +45,7 @@ import io.infra.adapter.identity.provider.support.SourceRateLimiter;
 import io.runtime.sdk.capability.IdentityAccountCapability;
 import io.runtime.sdk.capability.TenantAccessCapability.DiscoveryContext;
 import io.runtime.sdk.capability.IdentityAccountCapability.IdentityRecord;
+import io.runtime.sdk.capability.JwtIssuerCapability.AuthenticationContext;
 import io.runtime.sdk.capability.PasswordCapability;
 import io.runtime.sdk.capability.TenantAccessCapability;
 import io.runtime.sdk.capability.TenantAccessCapability.InvitationKind;
@@ -371,8 +372,8 @@ public class HostedLoginController {
     private LoginStep complete(LoginTransaction tx, IdentityRecord identity, TenantMembershipRecord membership,
                                HttpServletRequest request, HttpServletResponse response) {
         HostedLoginAuthentication authentication = new HostedLoginAuthentication(identity.id(),
-                identity.username(), identity.email(), "brix:aal2", List.of("pwd", "otp"), tx.authTime(),
-                tx.sid(), HostedLoginAuthentication.CONTEXT_ACTOR, membership.contextId(), membership.tenantId());
+                identity.username(), identity.email(), AuthenticationContext.TWO_FACTORS, List.of("pwd", "otp"),
+                tx.authTime(), tx.sid(), HostedLoginAuthentication.CONTEXT_ACTOR, membership.contextId(), membership.tenantId());
         request.getSession().removeAttribute(TRANSACTION);
         // A new session ID for the authenticated session prevents session fixation.
         request.changeSessionId();

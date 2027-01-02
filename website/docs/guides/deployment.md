@@ -707,7 +707,8 @@ An administrator who used their passkey more than 5 minutes ago uses it once mor
 revokes an administrator, creates a tenant, invites its first owner, sends that invitation again or revokes it, or shows
 what a message says. The console asks, and opens a small window for it at `/auth/platform/verify`; a browser that blocks
 windows of this site has to be told to let them open. `brix.runtime-shell.endpoints.platform-step-up` sets another
-time, such as `10m`, and not less than `1m`.
+time, such as `10m`, and not less than `1m`. The staff of the tenants have a time of their own, 15 minutes unless
+`brix.runtime-shell.endpoints.staff-step-up` sets another; what is said of clocks below goes for them as well.
 
 While their session lasts, this is no login: the platform audit has `SUPER_ADMIN_REVERIFIED` for it, and no mail is sent.
 It is the whole proof of a login all the same, so the 12 hours after which an administrator signs in again start anew.
