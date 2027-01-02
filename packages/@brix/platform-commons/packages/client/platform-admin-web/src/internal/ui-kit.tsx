@@ -8,7 +8,7 @@
  * UI adapter (`useUI()`); what is here arranges it, with the sizes and colours of the theme's tokens.
  */
 
-import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useTheme, useUI } from "@brix-sdk/runtime-sdk-react";
 import type { DesignTokens, TagColor } from "@brix-sdk/runtime-sdk-api-web";
 
@@ -48,19 +48,6 @@ export function AdminPageShell(props: AdminPageShellProps): JSX.Element {
             clip: rect(0, 0, 0, 0);
             white-space: nowrap;
             border: 0;
-          }
-          .platform-admin-icon-action {
-            transition: background ${designTokens.motion.durationShort} ${designTokens.motion.easing},
-              border-color ${designTokens.motion.durationShort} ${designTokens.motion.easing},
-              color ${designTokens.motion.durationShort} ${designTokens.motion.easing};
-          }
-          .platform-admin-icon-action:hover:not(:disabled) {
-            background: color-mix(in srgb, ${designTokens.colors.brand.primary} 8%, transparent) !important;
-            border-color: color-mix(in srgb, ${designTokens.colors.brand.primary} 34%, ${designTokens.colors.border.default}) !important;
-          }
-          .platform-admin-icon-action-danger:hover:not(:disabled) {
-            background: color-mix(in srgb, ${designTokens.colors.status.error} 10%, transparent) !important;
-            border-color: color-mix(in srgb, ${designTokens.colors.status.error} 38%, ${designTokens.colors.border.default}) !important;
           }
           @media (max-width: ${designTokens.breakpoints.sm}px) {
             .platform-admin-page-shell { padding: ${designTokens.space.md} ${designTokens.space.xs} !important; }
@@ -585,64 +572,6 @@ function insightToneColor(
   if (tone === "brand") return tokens.colors.brand.primary;
   if (tone === "neutral") return tokens.colors.border.strong;
   return tokens.colors.status[tone];
-}
-
-export interface IconActionButtonProps {
-  label: string;
-  icon: string;
-  tone?: "default" | "danger";
-  disabled?: boolean;
-  onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
-  "data-testid"?: string;
-}
-
-export function IconActionButton(props: IconActionButtonProps): JSX.Element {
-  const { Button, Icon, Tooltip } = useUIStrict();
-  const { tokens } = useTheme();
-  const t = tokens as DesignTokens;
-  const danger = props.tone === "danger";
-  const color = props.disabled
-    ? t.colors.text.disabled
-    : danger
-      ? t.colors.status.error
-      : t.colors.text.secondary;
-
-  return (
-    <Tooltip
-      title={props.label}
-      placement="top"
-      arrow
-      disabled={props.disabled}
-    >
-      <span style={{ display: "inline-flex" }}>
-        <Button
-          variant="text"
-          size="small"
-          disabled={props.disabled}
-          onClick={props.onClick}
-          className={`platform-admin-icon-action${danger ? " platform-admin-icon-action-danger" : ""}`}
-          style={{
-            minWidth: 34,
-            width: 34,
-            height: 34,
-            padding: 0,
-            borderRadius: t.shape.sm,
-            border: `1px solid ${t.colors.border.subtle}`,
-            color,
-          }}
-          data-testid={props["data-testid"]}
-        >
-          <Icon
-            name={props.icon}
-            size={18}
-            color={color}
-            aria-label={props.label}
-          />
-          <span className="platform-admin-sr-only">{props.label}</span>
-        </Button>
-      </span>
-    </Tooltip>
-  );
 }
 
 /* ------------------------------------------------------------------ *

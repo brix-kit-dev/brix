@@ -63,6 +63,7 @@ class PlatformAdminEndpointAuthorizationTest {
         Map.entry("platform.tenants.list.v1", PermissionCode.PLATFORM_TENANT_READ),
         Map.entry("platform.license.quota.v1", PermissionCode.PLATFORM_TENANT_READ),
         Map.entry("platform.tenants.create.v1", PermissionCode.PLATFORM_TENANT_CREATE),
+        Map.entry("platform.tenants.change-status.v1", PermissionCode.PLATFORM_TENANT_UPDATE_STATUS),
         Map.entry("platform.tenants.first-owner-invitations.create.v1", PermissionCode.PLATFORM_TENANT_FIRST_OWNER_INVITE),
         Map.entry("platform.tenants.first-owner-invitations.current.v1", PermissionCode.PLATFORM_TENANT_FIRST_OWNER_INVITE),
         Map.entry("platform.tenants.first-owner-invitations.resend.v1", PermissionCode.PLATFORM_TENANT_FIRST_OWNER_INVITE),
@@ -86,9 +87,6 @@ class PlatformAdminEndpointAuthorizationTest {
         "POST /api/platform/tenants/{}/first-owner-invitations",
         "POST /api/platform/tenants/{}/first-owner-invitations/resend",
         "DELETE /api/platform/tenants/{}/first-owner-invitations/{}");
-
-    /** Those of the list that nobody has built yet. Whoever builds one takes it out, and declares what the list asks. */
-    private static final Set<String> NOT_BUILT = Set.of("PATCH /api/platform/tenants/{}/status");
 
     /** All the others that an administrator calls: they show what the console shows anyway, and change nothing. */
     private static final Set<String> WITHOUT_CONFIRMING = Set.of(
@@ -245,7 +243,7 @@ class PlatformAdminEndpointAuthorizationTest {
 
     /**
      * Whoever adds an endpoint for administrators decides whether they confirm who they are, also when it only shows
-     * something: it is on neither list until then. One that is built is no longer among those that are not.
+     * something: it is on neither list until then.
      */
     @Test
     void everyEndpointOfAnAdministratorIsOnOneOfTheTwoLists() {
@@ -253,7 +251,6 @@ class PlatformAdminEndpointAuthorizationTest {
             .filter(endpoint -> endpoint.accessPolicy().tokenPolicy() == EndpointAccessPolicy.TokenPolicy.PLATFORM_TOKEN)
             .map(PlatformAdminEndpointAuthorizationTest::listed).collect(Collectors.toSet());
         Set<String> listed = new HashSet<>(CONFIRMED_LATELY);
-        listed.removeAll(NOT_BUILT);
         listed.addAll(WITHOUT_CONFIRMING);
 
         assertEquals(listed, ofAdministrators);

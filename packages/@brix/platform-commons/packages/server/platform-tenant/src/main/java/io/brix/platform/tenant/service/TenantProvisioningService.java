@@ -76,22 +76,26 @@ public interface TenantProvisioningService {
 
     /**
      * Takes a tenant out of use: none of its members gets in any more, from their next call on, and its place in the
-     * installation's quota is free. All its data stays, and {@link #activateTenant} puts it back into use.
+     * installation's quota is free. All its data stays, and {@link #activateTenant} puts it back into use. One that is
+     * disabled already stays as it is.
      *
      * @param tenantId the ID of the tenant
-     * @throws IllegalArgumentException if tenantId is null or no tenant has it
-     * @throws IllegalStateException if the tenant is not in use
+     * @param reason why, for the tenant's audit
+     * @throws io.brix.platform.tenant.internal.TenantAdministrationException {@code platform-tenant.tenant_not_found} if
+     *     no tenant has the ID, {@code platform-tenant.tenant_status_not_changeable} if it is not in use
      */
-    void disableTenant(Long tenantId);
+    void disableTenant(long tenantId, String reason);
 
     /**
      * Puts a tenant that was out of use back into use, as long as the installation's quota has a place for it. One that
-     * waits for its first owner comes into use with the acceptance of the owner's invitation: the database refuses it
-     * here, as it refuses every tenant in use without an active owner.
+     * is in use already stays as it is, and one that waits for its first owner comes into use with the acceptance of the
+     * owner's invitation alone.
      *
      * @param tenantId the ID of the tenant
-     * @throws IllegalArgumentException if tenantId is null or no tenant has it
-     * @throws IllegalStateException if the tenant cannot be put into use, as one that is in use already or deleted
+     * @param reason why, for the tenant's audit
+     * @throws io.brix.platform.tenant.internal.TenantAdministrationException {@code platform-tenant.tenant_not_found} if
+     *     no tenant has the ID, {@code platform-tenant.tenant_status_not_changeable} if it waits for its first owner or
+     *     is deleted, {@code platform-tenant.installation_quota_exceeded} if there is no place for it
      */
-    void activateTenant(Long tenantId);
+    void activateTenant(long tenantId, String reason);
 }

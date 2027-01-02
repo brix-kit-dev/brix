@@ -5,7 +5,6 @@ import {
   formatInstallationQuotaUsage,
   isInstallationQuotaFull,
 } from './PlatformTenantListPage';
-import { getTenantStatusTransitionTargets } from './UpdateTenantStatusDialog';
 import {
   PLATFORM_TENANT_STATUS,
   type PlatformTenantStatus,
@@ -74,20 +73,11 @@ describe('PlatformTenantListPage tenant lifecycle actions', () => {
       canOpenTenantStatusUpdate(tenant(PLATFORM_TENANT_STATUS.DISABLED), true),
     ).toBe(true);
     expect(
+      canOpenTenantStatusUpdate(tenant(PLATFORM_TENANT_STATUS.TRIAL), true),
+    ).toBe(true);
+    expect(
       canOpenTenantStatusUpdate(tenant(PLATFORM_TENANT_STATUS.DELETED), true),
     ).toBe(false);
-  });
-
-  it('keeps operator status changes to taking a tenant out of use and back', () => {
-    expect(
-      getTenantStatusTransitionTargets(PLATFORM_TENANT_STATUS.PENDING_ACTIVATION),
-    ).toEqual([]);
-    expect(getTenantStatusTransitionTargets(PLATFORM_TENANT_STATUS.ACTIVE)).toEqual([
-      PLATFORM_TENANT_STATUS.DISABLED,
-    ]);
-    expect(
-      getTenantStatusTransitionTargets(PLATFORM_TENANT_STATUS.DISABLED),
-    ).toEqual([PLATFORM_TENANT_STATUS.ACTIVE]);
   });
 });
 

@@ -37,6 +37,24 @@ describe('createPlatformTenantRepository tenant creation', () => {
   });
 });
 
+describe('createPlatformTenantRepository tenant status', () => {
+  it.each([204, 200])('names its key in the Idempotency-Key header, and takes no answer but 204 (%i)', async (status) => {
+    const http = createHttpCapabilityMock();
+    vi.mocked(http.request).mockResolvedValueOnce({ data: undefined, status, statusText: '', headers: {} });
+
+    const done = createPlatformTenantRepository(http)
+      .updateStatus('42', { status: 'DISABLED', reason: 'the contract has ended' }, 'key-1');
+
+    await (status === 204 ? expect(done).resolves.toBeUndefined() : expect(done).rejects.toThrow('not the answer'));
+    expect(http.request).toHaveBeenCalledWith({
+      url: '/platform/tenants/42/status',
+      method: 'PATCH',
+      data: { status: 'DISABLED', reason: 'the contract has ended' },
+      headers: { 'Idempotency-Key': 'key-1' },
+    });
+  });
+});
+
 describe('createPlatformTenantRepository FIRST_OWNER invitations', () => {
   it('names its key in the Idempotency-Key header when it creates an invitation', async () => {
     const http = createHttpCapabilityMock();

@@ -123,10 +123,26 @@ final class PlatformOperationAudit {
             Target before,
             Function<? super T, Target> after,
             Supplier<T> operation) {
+        return run(invocation, actorId, action, REASON, before, after, operation);
+    }
+
+    /**
+     * Runs one operation and records it with a reason code of its own, which tells apart what its action does not.
+     *
+     * @see #run(EndpointInvocation, Long, String, Target, Function, Supplier)
+     */
+    <T> T run(
+            EndpointInvocation<?> invocation,
+            Long actorId,
+            String action,
+            String reason,
+            Target before,
+            Function<? super T, Target> after,
+            Supplier<T> operation) {
         String traceId = invocation.trace().traceId();
-        T result = attempt(traceId, actorId, action, before, operation);
+        T result = attempt(traceId, actorId, action, reason, before, operation);
         try {
-            audit.record(command(action, actorId, after.apply(result), REASON, null, traceId));
+            audit.record(command(action, actorId, after.apply(result), reason, null, traceId));
         } catch (RuntimeException auditFailure) {
             log.error("event=platform.audit.operation_write_failed action={} outcome=success trace={}",
                 action, traceId, auditFailure);
@@ -149,19 +165,20 @@ final class PlatformOperationAudit {
      */
     void runRecordedByItsOwner(EndpointInvocation<?> invocation, Long actorId, String action, Target target,
                                Runnable operation) {
-        attempt(invocation.trace().traceId(), actorId, action, target, () -> {
+        attempt(invocation.trace().traceId(), actorId, action, REASON, target, () -> {
             operation.run();
             return null;
         });
     }
 
     /** Runs an operation; when it fails it is recorded and answered with its own error, recorded or not. */
-    private <T> T attempt(String traceId, Long actorId, String action, Target target, Supplier<T> operation) {
+    private <T> T attempt(String traceId, Long actorId, String action, String reason, Target target,
+                          Supplier<T> operation) {
         try {
             return operation.get();
         } catch (RuntimeException failure) {
             try {
-                audit.record(command(action, actorId, target, REASON, errorCode(failure), traceId));
+                audit.record(command(action, actorId, target, reason, errorCode(failure), traceId));
             } catch (RuntimeException auditFailure) {
                 log.error("event=platform.audit.operation_write_failed action={} outcome=failure trace={}",
                     action, traceId, auditFailure);

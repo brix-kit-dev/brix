@@ -4,9 +4,9 @@
  */
 
 /**
- * @file PlatformTenantListPage — paginated tenant view + status mutation entry.
+ * @file PlatformTenantListPage — paginated tenant view, and what an administrator does to a tenant.
  *
- * Status transitions go through {@link UpdateTenantStatusDialog}. Tenant
+ * {@link UpdateTenantStatusDialog} takes one out of use and puts it back. Tenant
  * activation from PENDING_ACTIVATION is intentionally absent here; it happens
  * only through FIRST_OWNER invitation acceptance.
  */
@@ -24,7 +24,6 @@ import {
   TriState,
   DataTable,
   StatusBadge,
-  IconActionButton,
 } from '../internal/ui-kit';
 import { useInstallationQuota } from '../hooks/useInstallationQuota';
 import { usePlatformTenantList } from '../hooks/usePlatformTenantList';
@@ -113,12 +112,13 @@ export function canOpenTenantStatusUpdate(
   return (
     hasUpdatePermission &&
     (tenant.status === PLATFORM_TENANT_STATUS.ACTIVE ||
+      tenant.status === PLATFORM_TENANT_STATUS.TRIAL ||
       tenant.status === PLATFORM_TENANT_STATUS.DISABLED)
   );
 }
 
 export function PlatformTenantListPage(): JSX.Element {
-  const { Button, Icon, Input, Select } = useUIStrict();
+  const { Button, Icon, Input, Select, message } = useUIStrict();
   const { tokens } = useTheme();
   const t = tokens as DesignTokens;
   const tt = makeT(useI18n(I18N_NAMESPACE).t);
@@ -155,6 +155,13 @@ export function PlatformTenantListPage(): JSX.Element {
   const licenseCount = tenantsOnPage.filter(
     (tenant) => tenant.licenseStatus,
   ).length;
+
+  // What somebody has just tried may have been done, or refused because the list was an old one.
+  function closeStatus(): void {
+    setEditing(null);
+    void list.refresh();
+    void installationQuota.refresh();
+  }
 
   function applySearch() {
     list.setQuery({ ...list.query, q: searchText.trim() || undefined, page: 0 });
@@ -359,14 +366,17 @@ export function PlatformTenantListPage(): JSX.Element {
                     );
                   }
                   if (canOpenTenantStatusUpdate(r, canUpdate)) {
+                    const back = r.status === PLATFORM_TENANT_STATUS.DISABLED;
                     actions.push(
-                      <IconActionButton
+                      <Button
                         key="status"
-                        icon="edit"
-                        label={tt(I18N_KEYS.tenant.actionUpdateStatus)}
+                        size="small"
+                        variant="secondary"
                         onClick={() => setEditing(r)}
-                        data-testid="platform-tenant-row-update-status"
-                      />,
+                        data-testid="platform-tenant-row-status"
+                      >
+                        {tt(back ? I18N_KEYS.tenantStatus.restore : I18N_KEYS.tenantStatus.disable)}
+                      </Button>,
                     );
                   }
                   return actions.length > 0 ? (
@@ -394,12 +404,13 @@ export function PlatformTenantListPage(): JSX.Element {
 
       {editing ? (
         <UpdateTenantStatusDialog
-          open
           tenant={editing}
-          onClose={() => setEditing(null)}
-          onUpdated={() => {
-            setEditing(null);
-            void list.refresh();
+          onClose={closeStatus}
+          onDone={() => {
+            const back = editing.status === PLATFORM_TENANT_STATUS.DISABLED;
+            closeStatus();
+            message.success(tt(back ? I18N_KEYS.tenantStatus.restored : I18N_KEYS.tenantStatus.disabled,
+              { name: editing.name }));
           }}
         />
       ) : null}

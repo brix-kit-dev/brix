@@ -7,8 +7,8 @@ import type { LanguageBundle } from '@brix-sdk/runtime-sdk-api-web';
 import { I18N_NAMESPACE } from '../i18n';
 
 /**
- * The Chinese texts of the pages of the administrators and of the messages, and of what any page says of a request that
- * failed. A host that shows its console in Chinese hands them to its i18n capability; what is not here stays English.
+ * The Chinese texts of the pages of the administrators and of the messages, of the change of a tenant's status, and of
+ * what any page says of a request that failed. A host that shows its console in Chinese hands them to its i18n capability; what is not here stays English.
  */
 export const PLATFORM_ADMIN_ZH_CN: LanguageBundle = Object.freeze({
   locale: 'zh-CN',
@@ -84,6 +84,21 @@ export const PLATFORM_ADMIN_ZH_CN: LanguageBundle = Object.freeze({
     'admins.revokeReason': '为什么撤销',
     'admins.revokeReasonHint': '会永久记进操作审计。例如：已经离职，工单 4711。不要写姓名、电话、邮箱和网址。',
     'admins.revoked': '已经撤销 {{name}}。',
+
+    'tenantStatus.disable': '停用',
+    'tenantStatus.disableTitle': '停用 {{name}}',
+    'tenantStatus.disableEffect': '点了就马上生效：这个租户里的人都进不来，正在用的会退出，正在填、还没提交的内容会丢。资料都留着，以后可以恢复。停用以后，空出一个租户名额。',
+    'tenantStatus.disableReason': '为什么停用',
+    'tenantStatus.disabled': '已经停用 {{name}}，里面的人进不来了。',
+    'tenantStatus.restore': '恢复',
+    'tenantStatus.restoreTitle': '恢复 {{name}}',
+    'tenantStatus.restoreEffect': '点了就马上生效：这个租户里的人又能进来，各人的角色和以前一样。恢复要重新占一个租户名额，名额满了就恢复不了。',
+    'tenantStatus.restoreReason': '为什么恢复',
+    'tenantStatus.restored': '已经恢复 {{name}}。',
+    'tenantStatus.reasonHint': '会永久记进这个租户自己的审计，租户的所有者和管理员以后看得到。例如：合同到期，工单 4711。不要写姓名、电话、邮箱和网址。',
+    'tenantStatus.full': '租户名额已经用完，所以没有恢复。请先停用别的租户，或者请运维增加名额。',
+    'tenantStatus.notChangeable': '这个租户在等第一位所有者，或者已经删除，所以什么都没有做。请关上这张表单，刷新页面。',
+    'tenantStatus.unrecorded': '可能已经做好了，但是没能记进操作审计。请什么都不要改，再点一次：不会做两遍。',
 
     'messages.title': '消息',
     'messages.subtitle': '模块之间传的消息走到了哪一步。只能看，每次打开都记进操作审计。',

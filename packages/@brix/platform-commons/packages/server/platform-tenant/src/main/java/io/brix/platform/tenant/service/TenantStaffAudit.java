@@ -18,8 +18,9 @@ import io.brix.platform.tenant.entity.TenantMember;
 import io.brix.platform.tenant.repository.TenantAuditLogRepository;
 
 /**
- * What a tenant's audit has of its own staff: who did what, to which invitation or member, and for which role. It is
- * written in the same transaction, and nobody's address is in it (multi-tenant §10.1).
+ * What a tenant's audit has of its own staff: who did what, to which invitation or member, and for which role; and what
+ * the platform has done to the tenant. It is written in the same transaction, and nobody's address is in it
+ * (multi-tenant §10.1).
  */
 final class TenantStaffAudit {
 
@@ -47,7 +48,12 @@ final class TenantStaffAudit {
         record(actor, action, member.getTenantId(), "TENANT_MEMBER", member.getId(), context);
     }
 
-    private void record(long actor, String action, long tenantId, String what, long id, Map<String, ?> context) {
+    /** What the platform has done to the tenant, and why. Who it was is in the platform's audit: they are no member. */
+    void recordOfThePlatform(String action, long tenantId, String reason) {
+        record(null, action, tenantId, "TENANT", tenantId, Map.of("by", "PLATFORM", "reason", reason));
+    }
+
+    private void record(Long actor, String action, long tenantId, String what, long id, Map<String, ?> context) {
         TenantAuditLog record = new TenantAuditLog();
         record.setId(ids.nextId());
         record.setTenantId(tenantId);

@@ -136,13 +136,6 @@ export const PLATFORM_TENANT_STATUS = Object.freeze({
 export type PlatformTenantStatus =
   (typeof PLATFORM_TENANT_STATUS)[keyof typeof PLATFORM_TENANT_STATUS];
 
-/**
- * Statuses that the console offers an operator to change a tenant to.
- * SSOT §6 endpoint #10: PATCH `/api/platform/tenants/{id}/status`, which the backend does not have yet.
- */
-export const PLATFORM_TENANT_TRANSITIONABLE_STATUS: readonly PlatformTenantStatus[] =
-  Object.freeze([PLATFORM_TENANT_STATUS.ACTIVE, PLATFORM_TENANT_STATUS.DISABLED]);
-
 /* ======================================================================== *
  * Admin Status
  * ======================================================================== */

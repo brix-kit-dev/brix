@@ -35,7 +35,7 @@ class PlatformAdminOperationalDescriptorTest {
         assertEquals("platform-admin", descriptor.identity().moduleId());
         assertEquals("platform-commons", descriptor.identity().owner());
         assertEquals(BrixRange.parse(">=3.0.10 <4.0.0"), descriptor.runtimeRange());
-        assertEquals(17, descriptor.endpoints().size());
+        assertEquals(18, descriptor.endpoints().size());
         assertTrue(descriptor.endpoints().values().stream()
             .allMatch(endpoint -> endpoint.path().startsWith("/api/platform/")));
 
@@ -45,8 +45,8 @@ class PlatformAdminOperationalDescriptorTest {
         assertEquals("io.brix.platform.tenant.internal.TenantAdministration", tenantContract.contractType());
         assertEquals("platform-admin.tenant-administration", tenantContract.privilegeAllowlistRef());
         // Multi-tenant list 1: contract 4.0.0 has the blueprint's names for a tenant's status, and 5.0.0 and 6.0.0 are
-        // without a method each that only platform-tenant itself called.
-        assertEquals(BrixRange.parse(">=6.0.0 <7.0.0"), tenantContract.versionRange());
+        // without a method each that only platform-tenant itself called. 6.1.0 takes a tenant out of use and puts it back.
+        assertEquals(BrixRange.parse(">=6.1.0 <7.0.0"), tenantContract.versionRange());
         assertTrue(tenantContract.versionRange().contains(TenantAdministration.CONTRACT_VERSION));
         var bootstrapContract = descriptor.requiredContracts().stream()
             .filter(contract -> "brix.internal.platform.bootstrap-administration".equals(contract.contractId()))

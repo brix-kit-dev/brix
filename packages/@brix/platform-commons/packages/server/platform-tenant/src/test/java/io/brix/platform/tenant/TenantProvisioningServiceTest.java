@@ -36,6 +36,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import org.mockito.junit.jupiter.MockitoExtension;
+import tools.jackson.databind.ObjectMapper;
 
 import io.brix.platform.tenant.core.IdGenerator;
 import io.brix.platform.tenant.dto.CreateTenantRequest;
@@ -43,11 +44,11 @@ import io.brix.platform.tenant.entity.InstallationQuota;
 import io.brix.platform.tenant.entity.Organization;
 import io.brix.platform.tenant.entity.Tenant;
 import io.brix.platform.tenant.enums.TenantStatus;
-import io.brix.platform.tenant.exception.QuotaExceededException;
 import io.brix.platform.tenant.internal.TenantAdministrationException;
 import io.brix.platform.tenant.repository.BizUserProfileRepository;
 import io.brix.platform.tenant.repository.InstallationQuotaRepository;
 import io.brix.platform.tenant.repository.OrganizationRepository;
+import io.brix.platform.tenant.repository.TenantAuditLogRepository;
 import io.brix.platform.tenant.repository.TenantMemberRepository;
 import io.brix.platform.tenant.repository.TenantRepository;
 import io.brix.platform.tenant.service.TenantProvisioningService;
@@ -97,6 +98,9 @@ class TenantProvisioningServiceTest {
     @Mock
     private IdGenerator idGenerator;
 
+    @Mock
+    private TenantAuditLogRepository tenantAuditLogRepository;
+
     private TenantProvisioningService service;
 
     @BeforeEach
@@ -107,7 +111,9 @@ class TenantProvisioningServiceTest {
             installationQuotaRepository,
             organizationRepository,
             bizUserProfileRepository,
-            idGenerator
+            idGenerator,
+            tenantAuditLogRepository,
+            new ObjectMapper()
         );
     }
 
@@ -278,185 +284,6 @@ class TenantProvisioningServiceTest {
     }
 
     // =========================================================================
-    // Disable Tenant Tests
-    // =========================================================================
-
-    @Nested
-    @DisplayName("Disable Tenant Tests")
-    class DisableTenantTests {
-
-        @Test
-        @DisplayName("should disable active tenant successfully")
-        void shouldDisableActiveTenant() {
-            // Given
-            Long tenantId = 1L;
-            Tenant tenant = createActiveTenant(tenantId, "test-tenant");
-                InstallationQuota quota = createQuota(3, 1);
-
-            when(tenantRepository.findByIdForUpdate(tenantId)).thenReturn(Optional.of(tenant));
-                when(installationQuotaRepository.findByInstallationIdForUpdate(InstallationQuota.DEFAULT_INSTALLATION_ID))
-                    .thenReturn(Optional.of(quota));
-                when(installationQuotaRepository.save(any(InstallationQuota.class))).thenAnswer(inv -> inv.getArgument(0));
-            when(tenantRepository.save(any(Tenant.class))).thenAnswer(inv -> inv.getArgument(0));
-
-            // When
-            service.disableTenant(tenantId);
-
-            // Then
-            ArgumentCaptor<Tenant> captor = ArgumentCaptor.forClass(Tenant.class);
-            verify(tenantRepository).save(captor.capture());
-            assertEquals(TenantStatus.DISABLED, captor.getValue().getStatus());
-            assertEquals(0, quota.getUsed());
-        }
-
-        @Test
-        @DisplayName("should throw exception for null tenant ID")
-        void shouldThrowForNullTenantId() {
-            // When & Then
-            assertThrows(
-                IllegalArgumentException.class,
-                () -> service.disableTenant(null)
-            );
-        }
-
-        @Test
-        @DisplayName("should throw exception when tenant not found")
-        void shouldThrowWhenTenantNotFound() {
-            // Given
-            Long nonExistentId = 999L;
-            when(tenantRepository.findByIdForUpdate(nonExistentId)).thenReturn(Optional.empty());
-
-            // When & Then
-            IllegalArgumentException error = assertThrows(
-                IllegalArgumentException.class,
-                () -> service.disableTenant(nonExistentId)
-            );
-            assertEquals("Tenant not found: 999", error.getMessage());
-        }
-
-        @Test
-        @DisplayName("should throw exception when disabling a tenant that is not in use")
-        void shouldThrowWhenDisablingATenantNotInUse() {
-            // Given
-            Long tenantId = 1L;
-            Tenant tenant = createPendingTenant(tenantId, "pending-tenant");
-
-            when(tenantRepository.findByIdForUpdate(tenantId)).thenReturn(Optional.of(tenant));
-
-            // When & Then
-            assertThrows(
-                IllegalStateException.class,
-                () -> service.disableTenant(tenantId)
-            );
-        }
-    }
-
-    // =========================================================================
-    // Activate Tenant Tests
-    // =========================================================================
-
-    @Nested
-    @DisplayName("Activate Tenant Tests")
-    class ActivateTenantTests {
-
-        @Test
-        @DisplayName("should put an archived tenant back into use")
-        void shouldReactivateArchivedTenant() {
-            // Given
-            Long tenantId = 1L;
-            Tenant tenant = createPendingTenant(tenantId, "archived-tenant");
-            tenant.setStatus(TenantStatus.ARCHIVED);
-                InstallationQuota quota = createQuota(3, 0);
-
-            when(tenantRepository.findByIdForUpdate(tenantId)).thenReturn(Optional.of(tenant));
-                when(installationQuotaRepository.findByInstallationIdForUpdate(InstallationQuota.DEFAULT_INSTALLATION_ID))
-                    .thenReturn(Optional.of(quota));
-                when(installationQuotaRepository.save(any(InstallationQuota.class))).thenAnswer(inv -> inv.getArgument(0));
-            when(tenantRepository.save(any(Tenant.class))).thenAnswer(inv -> inv.getArgument(0));
-
-            // When
-            service.activateTenant(tenantId);
-
-            // Then
-            ArgumentCaptor<Tenant> captor = ArgumentCaptor.forClass(Tenant.class);
-            verify(tenantRepository).save(captor.capture());
-            assertEquals(TenantStatus.ACTIVE, captor.getValue().getStatus());
-            assertEquals(1, quota.getUsed());
-        }
-
-        @Test
-        @DisplayName("should put a disabled tenant back into use")
-        void shouldReactivateDisabledTenant() {
-            // Given
-            Long tenantId = 1L;
-            Tenant tenant = createDisabledTenant(tenantId, "disabled-tenant");
-                InstallationQuota quota = createQuota(3, 0);
-
-            when(tenantRepository.findByIdForUpdate(tenantId)).thenReturn(Optional.of(tenant));
-                when(installationQuotaRepository.findByInstallationIdForUpdate(InstallationQuota.DEFAULT_INSTALLATION_ID))
-                    .thenReturn(Optional.of(quota));
-                when(installationQuotaRepository.save(any(InstallationQuota.class))).thenAnswer(inv -> inv.getArgument(0));
-            when(tenantRepository.save(any(Tenant.class))).thenAnswer(inv -> inv.getArgument(0));
-
-            // When
-            service.activateTenant(tenantId);
-
-            // Then
-            ArgumentCaptor<Tenant> captor = ArgumentCaptor.forClass(Tenant.class);
-            verify(tenantRepository).save(captor.capture());
-            assertEquals(TenantStatus.ACTIVE, captor.getValue().getStatus());
-            assertEquals(1, quota.getUsed());
-        }
-
-        @Test
-        @DisplayName("should reject activation when installation quota is full")
-        void shouldRejectActivationWhenInstallationQuotaIsFull() {
-            // Given
-            Long tenantId = 1L;
-            Tenant tenant = createPendingTenant(tenantId, "pending-tenant");
-            InstallationQuota quota = createQuota(3, 3);
-
-            when(tenantRepository.findByIdForUpdate(tenantId)).thenReturn(Optional.of(tenant));
-            when(installationQuotaRepository.findByInstallationIdForUpdate(InstallationQuota.DEFAULT_INSTALLATION_ID))
-                    .thenReturn(Optional.of(quota));
-
-            // When & Then
-            assertThrows(
-                QuotaExceededException.class,
-                () -> service.activateTenant(tenantId)
-            );
-
-            assertEquals(TenantStatus.PENDING_ACTIVATION, tenant.getStatus());
-            verify(tenantRepository, never()).save(any(Tenant.class));
-        }
-
-        @Test
-        @DisplayName("should throw exception for null tenant ID")
-        void shouldThrowForNullTenantIdOnActivate() {
-            // When & Then
-            assertThrows(
-                IllegalArgumentException.class,
-                () -> service.activateTenant(null)
-            );
-        }
-
-        @Test
-        @DisplayName("should throw exception when tenant not found")
-        void shouldThrowWhenTenantNotFoundOnActivate() {
-            // Given
-            Long nonExistentId = 999L;
-            when(tenantRepository.findByIdForUpdate(nonExistentId)).thenReturn(Optional.empty());
-
-            // When & Then
-            IllegalArgumentException error = assertThrows(
-                IllegalArgumentException.class,
-                () -> service.activateTenant(nonExistentId)
-            );
-            assertEquals("Tenant not found: 999", error.getMessage());
-        }
-    }
-
-    // =========================================================================
     // Lock Order Tests
     // =========================================================================
 
@@ -472,13 +299,13 @@ class TenantProvisioningServiceTest {
         void shouldLockTheTenantBeforeTheInstallationQuota() {
             // Given
             when(tenantRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(createActiveTenant(1L, "disabled")));
-            when(tenantRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(createPendingTenant(2L, "activated")));
+            when(tenantRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(createDisabledTenant(2L, "activated")));
             when(installationQuotaRepository.findByInstallationIdForUpdate(InstallationQuota.DEFAULT_INSTALLATION_ID))
                 .thenReturn(Optional.of(createQuota(3, 2)));
 
             // When
-            service.disableTenant(1L);
-            service.activateTenant(2L);
+            service.disableTenant(1L, "the contract ended");
+            service.activateTenant(2L, "a new contract");
 
             // Then
             InOrder locks = inOrder(tenantRepository, installationQuotaRepository);

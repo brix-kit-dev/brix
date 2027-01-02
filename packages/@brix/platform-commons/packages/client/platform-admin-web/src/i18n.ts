@@ -445,6 +445,41 @@ export const I18N_KEYS = Object.freeze({
     cannotCreate: ['license.cannotCreate', 'Creation blocked'],
   },
   // Tenant
+  // A tenant goes out of use, and comes back
+  tenantStatus: {
+    disable: ['tenantStatus.disable', 'Disable'],
+    disableTitle: ['tenantStatus.disableTitle', 'Disable {{name}}'],
+    disableEffect: [
+      'tenantStatus.disableEffect',
+      'This works at once: nobody of this tenant gets in any more, whoever is in is signed out, and what they have not sent yet is lost. All data stays, and you can restore the tenant later. Its place in the quota is free for another one.',
+    ],
+    disableReason: ['tenantStatus.disableReason', 'Why it is disabled'],
+    disabled: ['tenantStatus.disabled', '{{name}} is disabled, and nobody of it gets in any more.'],
+    restore: ['tenantStatus.restore', 'Restore'],
+    restoreTitle: ['tenantStatus.restoreTitle', 'Restore {{name}}'],
+    restoreEffect: [
+      'tenantStatus.restoreEffect',
+      'This works at once: the people of this tenant get in again, with the roles that they had. It needs a place in the quota again; without a free one it is not restored.',
+    ],
+    restoreReason: ['tenantStatus.restoreReason', 'Why it is restored'],
+    restored: ['tenantStatus.restored', '{{name}} is in use again.'],
+    reasonHint: [
+      'tenantStatus.reasonHint',
+      "The tenant's own audit keeps it for good, and its owners and administrators will be able to read it. For example: the contract has ended, ticket 4711. No names, telephone numbers, mail addresses or links.",
+    ],
+    full: [
+      'tenantStatus.full',
+      'The quota has no free place, so the tenant has not been restored. Disable another one first, or ask your operators for a larger quota.',
+    ],
+    notChangeable: [
+      'tenantStatus.notChangeable',
+      'This tenant waits for its first owner, or is deleted, so nothing has been done. Close this form, and refresh the page.',
+    ],
+    unrecorded: [
+      'tenantStatus.unrecorded',
+      'It may have been done, but the audit log does not have it. Change nothing, and press the button again: nothing is done twice.',
+    ],
+  },
   tenant: {
     listTitle: ['tenant.listTitle', 'Tenants'],
     listSubtitle: [
@@ -460,9 +495,6 @@ export const I18N_KEYS = Object.freeze({
     colName: ['tenant.colName', 'Name'],
     colStatus: ['tenant.colStatus', 'Status'],
     colCreatedAt: ['tenant.colCreatedAt', 'Created'],
-    actionUpdateStatus: ['tenant.actionUpdateStatus', 'Update status'],
-    statusDialogTitle: ['tenant.statusDialogTitle', 'Update Tenant Status'],
-    statusReason: ['tenant.statusReason', 'Reason (will be audited)'],
     searchPlaceholder: ['tenant.searchPlaceholder', 'Search by code or name…'],
     filterStatus: ['tenant.filterStatus', 'Filter by status'],
     // Create tenant

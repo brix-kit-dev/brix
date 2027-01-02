@@ -184,6 +184,26 @@ All notable changes to Brix Framework are documented here.
   - 403 `platform-tenant.caller_changed`, here and for the role: the caller has been given another role, or taken out of
     use, while their call was on its way.
   - The tenant's audit has `MEMBER_DISABLED` and `MEMBER_ENABLED` with who did it and the member.
+- **A platform administrator takes a tenant out of use, and puts it back** (multi-tenant §1.2 and §8.1, super-admin §6).
+  `PATCH /api/platform/tenants/{tenantId}/status` takes `status`, which is `DISABLED` or `ACTIVE`, and a `reason` of one
+  line, at most 200 characters, without a mail address or a link, with an `Idempotency-Key`, and answers 204. It needs
+  `platform:tenant:update-status` and a passkey confirmation of the last 5 minutes. The tenants' page of the platform
+  console had a button for it, which was answered 404 until now.
+  - Nobody of that tenant gets in from the next call on, and those who are in are led to the login page, as with a member
+    who is out of use. Nobody's role changes, and no data goes away.
+  - A tenant out of use frees its place in the installation's quota. It needs one again to come back: 409
+    `platform-tenant.installation_quota_exceeded` when there is none, and it stays out of use.
+  - 409 `platform-tenant.tenant_status_not_changeable` for a tenant that waits for its first owner or is deleted, and
+    for an archived one that is to go out of use, which nothing makes yet and which only comes back; 404
+    `platform-tenant.tenant_not_found`. A tenant that is so already stays as it is, and the tenant's audit gets nothing.
+  - The tenant's own audit has `TENANT_DISABLED` and `TENANT_ENABLED` with the reason and no member as the one who did it;
+    the platform's audit has `TENANT_STATUS_CHANGED` with the administrator, the tenant, and `tenant-disabled` or
+    `tenant-enabled` as its reason code, also when the tenant was so already. Do not put personal data into the reason:
+    the owners and administrators of the tenant are to see it.
+  - The internal contract `brix.internal.tenant.administration` is 6.1.0 with `changeTenantStatus`; `platform-admin`
+    needs that version.
+  - `platform-admin-web` no longer exports `PLATFORM_TENANT_TRANSITIONABLE_STATUS`: what can become of a tenant depends
+    on its status.
 - **A read-only view of the host's messages for platform operational modules** (root BRX-RS-HOST-025, runtime-shell
   3.8.0). A module that lists `runtime.message-view` under `privileges.allowlist` of its `platform-operational.yaml`
   gets `context.runtimeView().messages()`, a `RuntimeMessageView`. Without the privilege the call fails with

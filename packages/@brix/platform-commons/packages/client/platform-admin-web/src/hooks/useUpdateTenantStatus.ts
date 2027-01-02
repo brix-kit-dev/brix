@@ -3,43 +3,20 @@
  * Licensed under the Apache License, Version 2.0 (the "License");
  */
 
-import { useCallback, useState } from 'react';
+import { useKeyedWrite } from './useKeyedWrite';
 import { useRepositories } from './useRepositories';
-import type {
-  PlatformTenantDto,
-  UpdateTenantStatusRequest,
-} from '../types';
+import type { UpdateTenantStatusRequest } from '../types';
 
 export interface UseUpdateTenantStatusResult {
   loading: boolean;
   error: Error | null;
-  update: (
-    id: string,
-    req: UpdateTenantStatusRequest,
-  ) => Promise<PlatformTenantDto>;
+  update: (id: string, req: UpdateTenantStatusRequest) => Promise<void>;
 }
 
+/** Takes a tenant out of use, or puts it back into use. */
 export function useUpdateTenantStatus(): UseUpdateTenantStatusResult {
   const { tenant } = useRepositories();
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<Error | null>(null);
-
-  const update = useCallback(
-    async (id: string, req: UpdateTenantStatusRequest) => {
-      setLoading(true);
-      setError(null);
-      try {
-        return await tenant.updateStatus(id, req);
-      } catch (e) {
-        const err = e instanceof Error ? e : new Error(String(e));
-        setError(err);
-        throw err;
-      } finally {
-        setLoading(false);
-      }
-    },
-    [tenant],
-  );
-
-  return { loading, error, update };
+  const { loading, error, send } = useKeyedWrite(
+    ({ id, req }: { id: string; req: UpdateTenantStatusRequest }, key) => tenant.updateStatus(id, req, key));
+  return { loading, error, update: (id, req) => send({ id, req }) };
 }

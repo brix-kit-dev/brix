@@ -165,13 +165,15 @@ public class TenantAutoConfiguration {
      *
      * @param persistence owner-scoped persistence of platform-tenant
      * @param idGenerator ID generator for new entities
+     * @param objectMapper writes what the tenant's audit says beyond its columns
      * @return configured TenantProvisioningService
      */
     @Bean
     @ConditionalOnMissingBean(TenantProvisioningService.class)
     public TenantProvisioningService tenantProvisioningService(
             PersistenceCapability persistence,
-            IdGenerator idGenerator) {
+            IdGenerator idGenerator,
+            ObjectMapper objectMapper) {
         log.debug("Registering TenantProvisioningService");
         return new TenantProvisioningServiceImpl(
             persistence.repository(TenantRepository.class),
@@ -179,7 +181,9 @@ public class TenantAutoConfiguration {
             persistence.repository(InstallationQuotaRepository.class),
             persistence.repository(OrganizationRepository.class),
             persistence.repository(BizUserProfileRepository.class),
-            idGenerator
+            idGenerator,
+            persistence.repository(TenantAuditLogRepository.class),
+            objectMapper
         );
     }
 

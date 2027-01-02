@@ -4,8 +4,8 @@
  */
 
 /**
- * @file The dialog in which one administrator adds, resets or revokes another: what happens at once, what has to be typed,
- * why it has not been done, and what comes next when it has.
+ * @file The dialog in which an administrator adds, resets or revokes another, or takes a tenant out of use: what happens
+ * at once, what has to be typed, why it has not been done, and what comes next when it has.
  */
 
 import { useEffect, useRef, type ReactNode } from 'react';
@@ -19,7 +19,7 @@ const TEXTS = I18N_KEYS.admins;
 
 type Text = ReturnType<typeof makeT>;
 
-/** What these codes mean to whoever does something to an administrator. */
+/** What these codes mean to whoever does something here; the first ones are of administrators. */
 const REFUSALS: Readonly<Record<string, I18nTuple>> = {
   'platform-identity.email_registered': TEXTS.emailRegistered,
   'platform-identity.notification_provider_missing': TEXTS.cannotSend,
@@ -43,6 +43,8 @@ export interface AdminDialogProps {
   /** While the call is on its way, the dialog stays and nothing is sent twice. The fields have to be closed then, too. */
   sending: boolean;
   failure: Error | null;
+  /** What a code means in this dialog alone. */
+  refusals?: Readonly<Record<string, I18nTuple>>;
   /** What has been done and what comes next; there is nothing to type then. */
   done?: { said: string; next: string };
   tt: Text;
@@ -109,7 +111,7 @@ export function AdminDialog(props: AdminDialogProps): JSX.Element {
             {props.children}
             {failure ? (
               <div ref={outcome} tabIndex={-1}>
-                <Alert severity="error">{failureText(failure, tt, REFUSALS, TEXTS.unclear)}</Alert>
+                <Alert severity="error">{failureText(failure, tt, { ...REFUSALS, ...props.refusals }, TEXTS.unclear)}</Alert>
               </div>
             ) : null}
           </>
@@ -124,7 +126,7 @@ export function isForTheAudit(text: string): boolean {
   return text.trim() !== '' && text.length <= 200 && !/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}@]|:\/\//u.test(text);
 }
 
-/** A text that the platform audit keeps for good. */
+/** A text that an audit keeps for good. */
 export function AuditInput(props: {
   label: string;
   hint: string;

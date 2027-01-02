@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-admin/change-tenant-status-request/1.0.0",
+  "title": "Take a tenant out of use, or put it back into use",
+  "description": "The reason goes into the tenant's audit: one line, without hidden characters, a mail address or a link.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["tenantId", "status", "reason"],
+  "properties": {
+    "tenantId": { "type": "integer", "minimum": 1 },
+    "status": { "enum": ["ACTIVE", "DISABLED"] },
+    "reason": {
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "\\S",
+      "not": { "pattern": "[\\p{Cc}\\p{Cf}\\p{Cs}\\p{Zl}\\p{Zp}@]|://" },
+      "x-brix-classification": "personal"
+    }
+  }
+}

@@ -198,7 +198,8 @@ export interface TenantQuery extends PageRequest {
 }
 
 export interface UpdateTenantStatusRequest {
-  status: PlatformTenantStatus;
+  status: 'ACTIVE' | 'DISABLED';
+  /** One line, for the audit of the tenant. */
   reason: string;
 }
 

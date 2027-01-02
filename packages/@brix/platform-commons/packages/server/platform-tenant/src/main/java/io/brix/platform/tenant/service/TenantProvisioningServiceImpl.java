@@ -18,6 +18,7 @@ package io.brix.platform.tenant.service;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.util.Assert;
+import tools.jackson.databind.ObjectMapper;
 
 import io.brix.platform.tenant.core.IdGenerator;
 import io.brix.platform.tenant.dto.CreateTenantRequest;
@@ -25,11 +26,12 @@ import io.brix.platform.tenant.entity.InstallationQuota;
 import io.brix.platform.tenant.entity.Organization;
 import io.brix.platform.tenant.entity.Tenant;
 import io.brix.platform.tenant.enums.TenantStatus;
-import io.brix.platform.tenant.exception.QuotaExceededException;
 import io.brix.platform.tenant.internal.TenantAdministrationException;
+import io.brix.platform.tenant.internal.TenantAdministrationException.Code;
 import io.brix.platform.tenant.repository.BizUserProfileRepository;
 import io.brix.platform.tenant.repository.InstallationQuotaRepository;
 import io.brix.platform.tenant.repository.OrganizationRepository;
+import io.brix.platform.tenant.repository.TenantAuditLogRepository;
 import io.brix.platform.tenant.repository.TenantMemberRepository;
 import io.brix.platform.tenant.repository.TenantRepository;
 
@@ -80,8 +82,7 @@ import io.brix.platform.tenant.repository.TenantRepository;
  * (standard-link queue item 43, 43a, D274).
  *
  * <h3>Audit Logging</h3>
- * <p>Note: Audit logging integration is handled separately through
- * {@link AuditService}. Callers should log provisioning events explicitly.
+ * <p>A change of a tenant's status is in the tenant's own audit, written in the same transaction (multi-tenant §10.1).
  *
  * @author Brix Platform Team
  * @since 3.1.0
@@ -109,6 +110,7 @@ public class TenantProvisioningServiceImpl implements TenantProvisioningService 
     private final OrganizationRepository organizationRepository;
     private final BizUserProfileRepository bizUserProfileRepository;
     private final IdGenerator idGenerator;
+    private final TenantStaffAudit audit;
 
     /**
      * Constructs a new TenantProvisioningServiceImpl with required dependencies.
@@ -121,6 +123,8 @@ public class TenantProvisioningServiceImpl implements TenantProvisioningService 
      * @param tenantMemberRepository repository for tenant member operations
      * @param organizationRepository repository for organization operations
      * @param idGenerator generator for Snowflake IDs
+     * @param audits repository of the tenants' audit
+     * @param json writes what an audit record says beyond its columns
      */
     public TenantProvisioningServiceImpl(
             TenantRepository tenantRepository,
@@ -128,13 +132,16 @@ public class TenantProvisioningServiceImpl implements TenantProvisioningService 
             InstallationQuotaRepository installationQuotaRepository,
             OrganizationRepository organizationRepository,
             BizUserProfileRepository bizUserProfileRepository,
-            IdGenerator idGenerator) {
+            IdGenerator idGenerator,
+            TenantAuditLogRepository audits,
+            ObjectMapper json) {
         this.tenantRepository = tenantRepository;
         this.tenantMemberRepository = tenantMemberRepository;
         this.installationQuotaRepository = installationQuotaRepository;
         this.organizationRepository = organizationRepository;
         this.bizUserProfileRepository = bizUserProfileRepository;
         this.idGenerator = idGenerator;
+        this.audit = new TenantStaffAudit(audits, idGenerator, json);
     }
 
     /**
@@ -191,7 +198,7 @@ public class TenantProvisioningServiceImpl implements TenantProvisioningService 
         // Validate tenant code uniqueness
         if (tenantRepository.existsByCode(request.getCode())) {
             log.warn("Tenant code already exists: {}", request.getCode());
-            throw new TenantAdministrationException(TenantAdministrationException.Code.TENANT_CODE_EXISTS);
+            throw new TenantAdministrationException(Code.TENANT_CODE_EXISTS);
         }
 
         // =====================================================================
@@ -232,11 +239,18 @@ public class TenantProvisioningServiceImpl implements TenantProvisioningService 
      * <p>Locks the tenant's row before it loads it, and the installation quota after it.
      */
     @Override
-    public void disableTenant(Long tenantId) {
+    public void disableTenant(long tenantId, String reason) {
         Tenant tenant = locked(tenantId);
+        if (tenant.getStatus() == TenantStatus.DISABLED) {
+            return;
+        }
+        if (!tenant.isInUse()) {
+            throw new TenantAdministrationException(Code.TENANT_STATUS_NOT_CHANGEABLE);
+        }
         tenant.disable();
         releaseInstallationTenantSlot();
         tenantRepository.save(tenant);
+        audit.recordOfThePlatform("TENANT_DISABLED", tenantId, reason);
         log.info("Tenant disabled: id={}, code={}", tenantId, tenant.getCode());
     }
 
@@ -246,29 +260,30 @@ public class TenantProvisioningServiceImpl implements TenantProvisioningService 
      * <p>Locks the tenant's row before it loads it, and the installation quota after it.
      */
     @Override
-    public void activateTenant(Long tenantId) {
+    public void activateTenant(long tenantId, String reason) {
         Tenant tenant = locked(tenantId);
-        if (tenant.canBeActivated()) {
-            reserveInstallationTenantSlot();
+        if (tenant.isInUse()) {
+            return;
         }
-        // Refuses a tenant that cannot be activated, which has taken no place in the quota then.
+        if (tenant.getStatus() == TenantStatus.PENDING_ACTIVATION || !tenant.canBeActivated()) {
+            throw new TenantAdministrationException(Code.TENANT_STATUS_NOT_CHANGEABLE);
+        }
+        reserveInstallationTenantSlot();
         tenant.activate();
         tenantRepository.save(tenant);
+        audit.recordOfThePlatform("TENANT_ENABLED", tenantId, reason);
         log.info("Tenant activated: id={}, code={}", tenantId, tenant.getCode());
     }
 
-    private Tenant locked(Long tenantId) {
-        if (tenantId == null) {
-            throw new IllegalArgumentException("Tenant ID cannot be null");
-        }
+    private Tenant locked(long tenantId) {
         return tenantRepository.findByIdForUpdate(tenantId)
-            .orElseThrow(() -> new IllegalArgumentException("Tenant not found: " + tenantId));
+            .orElseThrow(() -> new TenantAdministrationException(Code.TENANT_NOT_FOUND));
     }
 
     private void reserveInstallationTenantSlot() {
         InstallationQuota quota = lockInstallationQuota();
         if (!quota.hasAvailableSlot()) {
-            throw new QuotaExceededException("installationTenants", quota.getUsed(), quota.getQuota());
+            throw new TenantAdministrationException(Code.INSTALLATION_QUOTA_EXCEEDED);
         }
         quota.reserveSlot();
         installationQuotaRepository.save(quota);

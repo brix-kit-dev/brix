@@ -13,8 +13,9 @@ internalContracts:
     - contractId: brix.internal.tenant.administration
       contractType: io.brix.platform.tenant.internal.TenantAdministration
       # 4.0.0 (multi-tenant list 1, point 2): a tenant's status has the multi-tenant blueprint's names. 5.0.0 (point 6)
-      # and 6.0.0 (point 7): each without a method that this module never called.
-      versionRange: ">=6.0.0 <7.0.0"
+      # and 6.0.0 (point 7): each without a method that this module never called. 6.1.0 (list 2, point 15): it takes a
+      # tenant out of use and puts it back.
+      versionRange: ">=6.1.0 <7.0.0"
       required: true
       privilegeAllowlistRef: platform-admin.tenant-administration
     - contractId: brix.internal.platform.bootstrap-administration
@@ -300,6 +301,35 @@ endpoints:
         policyRef: interactive-write
       # Super-admin §6: the caller names a key. The record goes with the one write through this contract, in the tenant
       # owner's table (root BRX-RS-MANIFEST-018, HOST-020; standard-link plan point 10b-3).
+      idempotency:
+        mode: required
+        retentionPolicyRef: idempotency-24h
+        writeContract: brix.internal.tenant.administration
+    - endpointId: platform.tenants.change-status.v1
+      transport: http
+      method: PATCH
+      path: /api/platform/tenants/{tenantId}/status
+      request:
+        schemaRef: brix://schemas/platform-admin/change-tenant-status-request/1.0.0
+      response:
+        schemaRef: brix://schemas/platform-admin/no-content/1.0.0
+        status: 204
+      handlerId: platform.tenants.change-status
+      authentication:
+        mode: required
+        policyRef: platform-token
+        stepUp:
+          acr: brix:aal2-phr
+          maxAgePolicyRef: platform-step-up
+      authorization:
+        permissions:
+          - platform:tenant:update-status
+        decision: all
+        resourcePolicyRef: granted-scope
+      tenantContext:
+        mode: forbidden
+      timeout:
+        policyRef: interactive-write
       idempotency:
         mode: required
         retentionPolicyRef: idempotency-24h

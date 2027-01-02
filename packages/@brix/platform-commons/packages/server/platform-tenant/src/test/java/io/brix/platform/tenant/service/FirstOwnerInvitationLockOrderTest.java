@@ -26,7 +26,6 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.BiConsumer;
 
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterAll;
@@ -262,8 +261,9 @@ class FirstOwnerInvitationLockOrderTest {
         long tenant = invited("activated-at-once@example.com");
         int slots = slotsUsed();
 
-        assertEquals(List.of("accepted: ACTIVE", "Cannot activate tenant in status: ACTIVE"),
-            together(tenant, () -> accept(tenant), () -> changed(tenant, TenantProvisioningService::activateTenant)));
+        assertEquals(List.of("accepted: ACTIVE", "changed"),
+            together(tenant, () -> accept(tenant), () -> changed(tenant, TenantProvisioningService::activateTenant)),
+            "it is in use already, and takes no second slot");
         assertEquals("ACTIVE [ACCEPTED]", left(tenant));
         assertEquals(slots + 1, slotsUsed());
     }
@@ -276,7 +276,7 @@ class FirstOwnerInvitationLockOrderTest {
         accept(tenant);
         int slots = slotsUsed();
 
-        assertEquals(List.of("changed", "Can only disable a tenant in use, current status: DISABLED"),
+        assertEquals(List.of("changed", "changed"),
             together(tenant,
                 () -> changed(tenant, TenantProvisioningService::disableTenant),
                 () -> changed(tenant, TenantProvisioningService::disableTenant)));
@@ -375,12 +375,16 @@ class FirstOwnerInvitationLockOrderTest {
         });
     }
 
-    private String changed(long tenant, BiConsumer<TenantProvisioningService, Long> change) {
+    private String changed(long tenant, StatusChange change) {
         return committed(() -> {
-            change.accept(new TenantProvisioningServiceImpl(
-                tenants, members, quotas, organizations, profiles, new Ids()), tenant);
+            change.of(new TenantProvisioningServiceImpl(tenants, members, quotas, organizations, profiles, new Ids(),
+                audits, new ObjectMapper()), tenant, "the contract ended");
             return "changed";
         });
+    }
+
+    private interface StatusChange {
+        void of(TenantProvisioningService service, long tenant, String reason);
     }
 
     private static int slotsUsed() throws SQLException {

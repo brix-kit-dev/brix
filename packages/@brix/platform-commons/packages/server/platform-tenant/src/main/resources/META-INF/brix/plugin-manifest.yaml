@@ -362,8 +362,9 @@ internalContracts:
       # duplicate tenant code and an exhausted installation quota have codes of their own. 3.0.0 (convergence list point
       # 45x-14, D384): an invitation is looked up in its tenant only. 4.0.0 (multi-tenant list 1, point 2): a tenant's
       # status has the blueprint's names. 5.0.0 (point 6): what follows an invitee's setup is this plugin's own matter,
-      # and 6.0.0 (point 7): so is the acceptance of an invitation.
-      contractVersion: 6.0.0
+      # and 6.0.0 (point 7): so is the acceptance of an invitation. 6.1.0 (list 2, point 15): it takes a tenant out of
+      # use and puts it back.
+      contractVersion: 6.1.0
       providerId: platform-tenant.internal.tenant-administration
       owner: platform-tenant
       # The operational endpoints that write through these methods have their results replayed: the runtime keeps each
@@ -373,6 +374,7 @@ internalContracts:
         - createFirstOwnerInvitation
         - resendFirstOwnerInvitation
         - revokeFirstOwnerInvitation
+        - changeTenantStatus
 data:
   storageId: platform_tenant
   schema: platform-tenant

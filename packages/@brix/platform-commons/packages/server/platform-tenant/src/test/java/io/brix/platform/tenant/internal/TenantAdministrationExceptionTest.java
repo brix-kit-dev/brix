@@ -10,11 +10,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
@@ -43,6 +45,7 @@ class TenantAdministrationExceptionTest {
         expected.put("platform-tenant.first_owner_invitation_missing", ErrorCategory.NOT_FOUND);
         expected.put("platform-tenant.first_owner_invitation_exists", ErrorCategory.CONFLICT);
         expected.put("platform-tenant.tenant_not_pending_activation", ErrorCategory.CONFLICT);
+        expected.put("platform-tenant.tenant_status_not_changeable", ErrorCategory.CONFLICT);
         expected.put("platform-tenant.tenant_code_exists", ErrorCategory.CONFLICT);
         expected.put("platform-tenant.first_owner_invitation_not_revokable", ErrorCategory.CONFLICT);
         expected.put("platform-tenant.first_owner_invitation_not_acceptable", ErrorCategory.CONFLICT);
@@ -90,19 +93,34 @@ class TenantAdministrationExceptionTest {
     }
 
     @Test
-    void theManifestProvidesTheContractAtSix() {
+    void theManifestProvidesTheContractAtItsVersion() {
         // D267: renaming the stable errors is a Major change, as D99 was for the bootstrap contract. D269: two codes
         // for failures 2.0.0 already promised as this exception are a compatible extension (root BRX-RS-CAP-019).
         // D384: 3.0.0 no longer looks an invitation up without its tenant. 4.0.0 has other names for a tenant's status.
         // 5.0.0 sends no invitations after a setup, and 6.0.0 accepts none: platform-tenant's own handlers do that.
-        assertEquals("6.0.0", TenantAdministration.CONTRACT_VERSION);
-        PluginManifest manifest = new PluginManifestLoader().loadActiveFromClasspath(PlatformTenantPlugin.class);
-        List<String> provided = manifest.getInternalContracts().getProvides().stream()
-            .filter(contract -> TenantAdministration.CONTRACT_ID.equals(contract.getContractId()))
-            .map(contract -> contract.getContractType() + "@" + contract.getContractVersion())
-            .toList();
+        // 6.1.0 takes a tenant out of use and puts it back, a compatible extension.
+        assertEquals("6.1.0", TenantAdministration.CONTRACT_VERSION);
+        assertEquals(TenantAdministration.class.getName() + "@" + TenantAdministration.CONTRACT_VERSION,
+            provided().getContractType() + "@" + provided().getContractVersion());
+    }
 
-        assertEquals(List.of(TenantAdministration.class.getName() + "@" + TenantAdministration.CONTRACT_VERSION),
-            provided);
+    /** The key of a call to a write that is not listed is only logged as unused, and a second call does it again. */
+    @Test
+    void whatIsNoReadOfTheContractIsReplayed() {
+        Set<String> reads = Set.of("listTenants", "installationQuota", "latestFirstOwnerInvitation");
+        Set<String> methods = Arrays.stream(TenantAdministration.class.getDeclaredMethods()).map(Method::getName)
+            .collect(Collectors.toSet());
+        assertTrue(methods.containsAll(reads));
+
+        methods.removeAll(reads);
+        assertEquals(methods, Set.copyOf(provided().getReplayableWrites()));
+    }
+
+    private static PluginManifest.ProvidedInternalContract provided() {
+        List<PluginManifest.ProvidedInternalContract> provided = new PluginManifestLoader()
+            .loadActiveFromClasspath(PlatformTenantPlugin.class).getInternalContracts().getProvides().stream()
+            .filter(contract -> TenantAdministration.CONTRACT_ID.equals(contract.getContractId())).toList();
+        assertEquals(1, provided.size());
+        return provided.get(0);
     }
 }

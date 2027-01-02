@@ -37,6 +37,8 @@ public final class TenantAdministrationException extends BrixException {
         FIRST_OWNER_INVITATION_EXISTS("platform-tenant.first_owner_invitation_exists", ErrorCategory.CONFLICT),
         /** The tenant is no longer pending activation. */
         TENANT_NOT_PENDING_ACTIVATION("platform-tenant.tenant_not_pending_activation", ErrorCategory.CONFLICT),
+        /** The tenant waits for its first owner, or is deleted: nobody takes it out of use or back. */
+        TENANT_STATUS_NOT_CHANGEABLE("platform-tenant.tenant_status_not_changeable", ErrorCategory.CONFLICT),
         /** Another tenant already has the code. */
         TENANT_CODE_EXISTS("platform-tenant.tenant_code_exists", ErrorCategory.CONFLICT),
         /** The invitation is not pending, or belongs to another tenant. */
@@ -57,8 +59,8 @@ public final class TenantAdministrationException extends BrixException {
         /** The tenant already has an active OWNER. */
         FIRST_OWNER_ALREADY_EXISTS("platform-tenant.first_owner_already_exists", ErrorCategory.CONFLICT),
         /**
-         * The installation has no tenant slot left for the tenant the FIRST_OWNER acceptance would activate. It stays
-         * refused until a slot is freed or the quota raised.
+         * The installation has no tenant slot left for the tenant that the FIRST_OWNER acceptance would activate, or that
+         * is to come back into use. It stays refused until a slot is freed or the quota raised.
          */
         INSTALLATION_QUOTA_EXCEEDED("platform-tenant.installation_quota_exceeded", ErrorCategory.CONFLICT),
         /** No notification provider is installed to send the invitation. */

@@ -4,130 +4,77 @@
  */
 
 /**
- * @file UpdateTenantStatusDialog — change a tenant's lifecycle status.
- *
- * Client only offers operator-controlled transitions (ACTIVE ↔ DISABLED).
- * PENDING_ACTIVATION is activated only by the FIRST_OWNER acceptance flow.
+ * @file UpdateTenantStatusDialog — takes a tenant out of use, or puts it back into use (super-admin §6, multi-tenant §1.2).
  */
 
 import { useState } from 'react';
-import { useI18n, useTheme } from '@brix-sdk/runtime-sdk-react';
-import type { DesignTokens } from '@brix-sdk/runtime-sdk-api-web';
-import { failureText } from '../internal/failure-text';
-import { useUIStrict } from '../internal/ui-kit';
+import { useI18n } from '@brix-sdk/runtime-sdk-react';
+import { PLATFORM_TENANT_STATUS } from '../constants';
 import { useUpdateTenantStatus } from '../hooks/useUpdateTenantStatus';
-import {
-  PLATFORM_TENANT_STATUS,
-  type PlatformTenantStatus,
-} from '../constants';
 import { I18N_KEYS, I18N_NAMESPACE, makeT } from '../i18n';
+import { AdminDialog, AuditInput, isForTheAudit } from '../internal/admin-dialog';
 import type { PlatformTenantDto } from '../types';
 
+const TEXTS = I18N_KEYS.tenantStatus;
+
+const REFUSALS = {
+  'platform-tenant.installation_quota_exceeded': TEXTS.full,
+  'platform-tenant.tenant_status_not_changeable': TEXTS.notChangeable,
+  'platform-admin.audit_write_failed': TEXTS.unrecorded,
+};
+
 export interface UpdateTenantStatusDialogProps {
-  open: boolean;
+  /** One that is out of use comes back; another one goes out of use. */
   tenant: PlatformTenantDto;
   onClose: () => void;
-  onUpdated?: () => void;
+  /** Called when it has been done. */
+  onDone: () => void;
 }
 
-export function getTenantStatusTransitionTargets(
-  status: PlatformTenantStatus,
-): readonly PlatformTenantStatus[] {
-  switch (status) {
-    case PLATFORM_TENANT_STATUS.ACTIVE:
-      return [PLATFORM_TENANT_STATUS.DISABLED];
-    case PLATFORM_TENANT_STATUS.DISABLED:
-      return [PLATFORM_TENANT_STATUS.ACTIVE];
-    default:
-      return [];
-  }
-}
-
-export function UpdateTenantStatusDialog(
-  props: UpdateTenantStatusDialogProps,
-): JSX.Element {
-  const { Modal, Select, Input, Alert, message } = useUIStrict();
-  const { tokens } = useTheme();
-  const t = tokens as DesignTokens;
+export function UpdateTenantStatusDialog(props: UpdateTenantStatusDialogProps): JSX.Element {
+  const { tenant } = props;
   const tt = makeT(useI18n(I18N_NAMESPACE).t);
   const { update, loading, error } = useUpdateTenantStatus();
-  const statusTargets = getTenantStatusTransitionTargets(props.tenant.status);
-  const hasLegalTransition = statusTargets.length > 0;
-  const statusOptions = statusTargets.map((v) => ({ value: v, label: v }));
-
-  const [target, setTarget] = useState<PlatformTenantStatus>(
-    statusTargets[0] ?? props.tenant.status,
-  );
   const [reason, setReason] = useState('');
-  const [submitted, setSubmitted] = useState(false);
+  const [tried, setTried] = useState(false);
+  const back = tenant.status === PLATFORM_TENANT_STATUS.DISABLED;
 
-  const reasonInvalid = !reason.trim();
-  const sameStatus = target === props.tenant.status;
-
-  async function handleConfirm() {
-    setSubmitted(true);
-    if (!hasLegalTransition || reasonInvalid || sameStatus) return;
+  async function confirm(): Promise<void> {
+    setTried(true);
+    if (!isForTheAudit(reason)) return;
+    const status = back ? PLATFORM_TENANT_STATUS.ACTIVE : PLATFORM_TENANT_STATUS.DISABLED;
     try {
-      await update(props.tenant.id, { status: target, reason: reason.trim() });
-      message.success?.('OK');
-      props.onUpdated?.();
-    } catch (e) {
-      message.error?.(failureText(e, tt));
+      await update(tenant.id, { status, reason: reason.trim() });
+    } catch {
+      return; // The dialog says why.
     }
+    props.onDone();
   }
 
   return (
-    <Modal
-      open={props.open}
-      title={tt(I18N_KEYS.tenant.statusDialogTitle)}
-      onClose={() => !loading && props.onClose()}
-      onConfirm={hasLegalTransition ? handleConfirm : undefined}
-      confirmLoading={loading}
-      confirmText={tt(I18N_KEYS.common.confirm)}
-      cancelText={tt(I18N_KEYS.common.cancel)}
-      data-testid="platform-tenant-status-dialog"
+    <AdminDialog
+      title={tt(back ? TEXTS.restoreTitle : TEXTS.disableTitle, { name: tenant.name })}
+      effect={tt(back ? TEXTS.restoreEffect : TEXTS.disableEffect)}
+      confirm={tt(back ? TEXTS.restore : TEXTS.disable)}
+      danger={!back}
+      sending={loading}
+      failure={error}
+      refusals={REFUSALS}
+      tt={tt}
+      onConfirm={() => void confirm()}
+      onClose={props.onClose}
+      data-testid="platform-tenant-status"
     >
-      <p style={{ marginTop: 0, color: t.colors.text.secondary }}>
-        {props.tenant.code} — {props.tenant.name}
-      </p>
-      {hasLegalTransition ? (
-        <>
-          <Select
-            label={tt(I18N_KEYS.tenant.colStatus)}
-            options={statusOptions}
-            value={target}
-            onChange={(v) => setTarget(v as PlatformTenantStatus)}
-            fullWidth
-            required
-            data-testid="platform-tenant-status-target"
-          />
-          <div style={{ height: t.space.sm }} />
-          <Input
-            type="text"
-            label={tt(I18N_KEYS.tenant.statusReason)}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            required
-            fullWidth
-            multiline
-            rows={3}
-            error={submitted && reasonInvalid}
-            helperText={
-              submitted && reasonInvalid ? tt(I18N_KEYS.admin.requiredField) : ''
-            }
-            data-testid="platform-tenant-status-reason"
-          />
-        </>
-      ) : (
-        <Alert severity="warning" data-testid="platform-tenant-status-blocked">
-          PENDING_ACTIVATION tenants are activated only after the invited
-          FIRST_OWNER accepts the invitation.
-        </Alert>
-      )}
-
-      {error ? (
-        <Alert severity="error" style={{ marginTop: t.space.md }}>{failureText(error, tt)}</Alert>
-      ) : null}
-    </Modal>
+      <AuditInput
+        label={tt(back ? TEXTS.restoreReason : TEXTS.disableReason)}
+        hint={tt(TEXTS.reasonHint)}
+        value={reason}
+        onChange={setReason}
+        tried={tried}
+        disabled={loading}
+        tt={tt}
+        data-testid="platform-tenant-status-reason"
+      />
+    </AdminDialog>
   );
 }

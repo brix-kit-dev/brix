@@ -4,11 +4,7 @@
  */
 
 /**
- * @file PlatformTenantRepository — read tenants & change tenant status.
- *
- * Status transitions are validated server-side by the StatusMachine
- * (SSOT §6 endpoint #10). The client merely surfaces the legal targets
- * via {@link PLATFORM_TENANT_TRANSITIONABLE_STATUS}.
+ * @file PlatformTenantRepository — reads the tenants, and what an administrator does to one (super-admin §6).
  */
 
 import type { HttpCapability } from '@brix-sdk/runtime-sdk-api-web';
@@ -28,10 +24,8 @@ export interface PlatformTenantRepository {
   list(query?: TenantQuery): Promise<Page<PlatformTenantDto>>;
   /** The key tells a retry from a new tenant: the backend gives a repeated call the first answer. */
   create(req: CreatePlatformTenantRequest, idempotencyKey: string): Promise<PlatformTenantDto>;
-  updateStatus(
-    id: string,
-    req: UpdateTenantStatusRequest,
-  ): Promise<PlatformTenantDto>;
+  /** The key tells a retry from another change: the backend gives a repeated call the first answer. */
+  updateStatus(id: string, req: UpdateTenantStatusRequest, idempotencyKey: string): Promise<void>;
   /** The key tells a retry from a new invitation: the backend gives a repeated call the first answer. */
   createFirstOwnerInvitation(
     tenantId: string,
@@ -73,12 +67,14 @@ export function createPlatformTenantRepository(
       });
       return normalizeTenantDto(response.data as BackendPlatformTenantDto);
     },
-    async updateStatus(id, req) {
-      const response = await http.patch<unknown>(
-        PLATFORM_ADMIN_API.TENANT_STATUS(id),
-        req,
-      );
-      return normalizeTenantDto(response as BackendPlatformTenantDto);
+    async updateStatus(id, req, idempotencyKey) {
+      const { status } = await http.request<void>({
+        url: PLATFORM_ADMIN_API.TENANT_STATUS(id),
+        method: 'PATCH',
+        data: req,
+        headers: { 'Idempotency-Key': idempotencyKey },
+      });
+      if (status !== 204) throw new TypeError('not the answer of the platform');
     },
     async createFirstOwnerInvitation(tenantId, req, idempotencyKey) {
       const response = await http.request<unknown>({

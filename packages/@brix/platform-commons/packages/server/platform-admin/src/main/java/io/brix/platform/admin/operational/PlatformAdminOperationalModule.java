@@ -8,6 +8,7 @@ package io.brix.platform.admin.operational;
 
 import java.util.concurrent.atomic.AtomicReference;
 
+import io.brix.platform.admin.handler.ChangeTenantStatusHandler;
 import io.brix.platform.admin.handler.CreateFirstOwnerInvitationHandler;
 import io.brix.platform.admin.handler.CreateFirstAdminHandler;
 import io.brix.platform.admin.handler.CreatePlatformAdminHandler;
@@ -74,6 +75,9 @@ public final class PlatformAdminOperationalModule implements PlatformOperational
         bootstrap.bindEndpointHandlerFactory(
             "platform.tenants.create",
             CreatePlatformTenantHandler::new);
+        bootstrap.bindEndpointHandlerFactory(
+            "platform.tenants.change-status",
+            ChangeTenantStatusHandler::new);
         bootstrap.bindEndpointHandlerFactory(
             "platform.tenants.first-owner-invitations.create",
             CreateFirstOwnerInvitationHandler::new);

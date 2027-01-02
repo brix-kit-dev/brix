@@ -27,6 +27,10 @@ All notable changes to this package are documented here.
     `role`, `createdBy`, `lastLoginIp` and the `revoked…` members are gone. `CreatePlatformAdminRequest` has no
     `displayName` and `role`, and `ResetPasswordRequest` takes the place of `ResetPasswordResponse`.
   - The texts are `I18N_KEYS.admins`. Of `I18N_KEYS.admin` only the four that other pages use are left.
+- The page of the tenants takes a tenant out of use and puts it back: the server had no endpoint for its button. The form
+  says what happens at once and asks why, and only a tenant in use or out of use has a button.
+  `PlatformTenantRepository.updateStatus` takes an `Idempotency-Key` last, which `useUpdateTenantStatus` keeps for a retry
+  of the same form, and both answer nothing; `UpdateTenantStatusRequest` is `status`, `ACTIVE` or `DISABLED`, and `reason`.
 - Tables, the tags of a state, what a page shows while it loads, when it is empty and when it failed, and what the guards
   say come from the UI adapter of the host; the package drew its own. On a phone a row is still a card.
 - The audit log names the first tenant of a record that concerns many, says how many more there are, and unfolds them:
@@ -78,6 +82,7 @@ All notable changes to this package are documented here.
 - `PlatformTenantDto.memberCount`, with the column and the sum on the tenants' page. The server has never sent it, so the
   page showed 0.
 - `TenantAuthGuard`: no page used it, and it led to `/login`, which no host has.
+- `PLATFORM_TENANT_TRANSITIONABLE_STATUS`: what can become of a tenant depends on its status.
 
 ### Fixed
 

@@ -10,7 +10,7 @@ import { PLATFORM_ADMIN_ZH_CN } from './zh-CN';
 const placeholders = (text: string): string[] => (text.match(/\{\{\w+\}\}/g) ?? []).sort();
 
 describe('the Chinese texts', () => {
-  const english = Object.fromEntries([I18N_KEYS.admins, I18N_KEYS.messages, I18N_KEYS.failure]
+  const english = Object.fromEntries([I18N_KEYS.admins, I18N_KEYS.tenantStatus, I18N_KEYS.messages, I18N_KEYS.failure]
     .flatMap((group) => Object.values(group)).map(([key, text]: I18nTuple) => [key, text]));
 
   it('has every text of the pages in Chinese and of a failure, and none that is not there any more', () => {

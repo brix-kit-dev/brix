@@ -38,9 +38,10 @@ public interface TenantAdministration {
      * views and in the filter of {@link #listTenants}; {@code SUSPENDED} and {@code TERMINATED} are gone. 5.0.0 (Major,
      * multi-tenant list 1, point 6): the method that sent invitations after an invitee's setup is gone. Only
      * platform-tenant's own event handler called it, which goes to a service of the plugin now. 6.0.0 (Major, point
-     * 7): so is the one that accepted an invitation, which only platform-tenant's own endpoint called.
+     * 7): so is the one that accepted an invitation, which only platform-tenant's own endpoint called. 6.1.0 (Minor,
+     * multi-tenant list 2, point 15) added {@link #changeTenantStatus}.
      */
-    String CONTRACT_VERSION = "6.0.0";
+    String CONTRACT_VERSION = "6.1.0";
 
     /**
      * Creates a pending tenant without creating a member, profile, or quota usage.
@@ -97,4 +98,18 @@ public interface TenantAdministration {
      * @param command revoke command
      */
     void revokeFirstOwnerInvitation(RevokeFirstOwnerInvitationCommand command);
+
+    /**
+     * Takes a tenant out of use, which keeps its members out from their next call on and frees its place in the
+     * installation's quota, or puts it back into use, which needs a place again (multi-tenant §1.2, §8.1). A tenant that
+     * is so already stays as it is. An archived one, which nothing makes yet, only comes back.
+     *
+     * @param command the tenant, what it becomes, and why
+     * @throws TenantAdministrationException {@code platform-tenant.tenant_not_found},
+     *     {@code platform-tenant.tenant_status_not_changeable} for one that waits for its first owner or is deleted,
+     *     and for an archived one that is to go out of use,
+     *     {@code platform-tenant.installation_quota_exceeded} when there is no place for it
+     * @since contract 6.1.0
+     */
+    void changeTenantStatus(ChangeTenantStatusCommand command);
 }

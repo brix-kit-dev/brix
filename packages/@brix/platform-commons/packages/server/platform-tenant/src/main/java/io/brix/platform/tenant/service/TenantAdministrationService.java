@@ -15,6 +15,7 @@ import org.springframework.data.domain.Sort;
 import io.brix.platform.tenant.dto.CreateTenantRequest;
 import io.brix.platform.tenant.entity.Tenant;
 import io.brix.platform.tenant.enums.TenantStatus;
+import io.brix.platform.tenant.internal.ChangeTenantStatusCommand;
 import io.brix.platform.tenant.internal.CreateFirstOwnerInvitationCommand;
 import io.brix.platform.tenant.internal.CreatePendingTenantCommand;
 import io.brix.platform.tenant.internal.FirstOwnerInvitationLookup;
@@ -140,6 +141,15 @@ public class TenantAdministrationService implements TenantAdministration {
     @Override
     public void revokeFirstOwnerInvitation(RevokeFirstOwnerInvitationCommand command) {
         firstOwnerInvitationService.revoke(command);
+    }
+
+    @Override
+    public void changeTenantStatus(ChangeTenantStatusCommand command) {
+        if (command.inUse()) {
+            tenantProvisioningService.activateTenant(command.tenantId(), command.reason());
+        } else {
+            tenantProvisioningService.disableTenant(command.tenantId(), command.reason());
+        }
     }
 
     private static PlatformTenantView toView(Tenant tenant, InstallationQuotaSnapshot quota) {
