@@ -205,10 +205,6 @@ export interface LoginResult {
   readonly errorCode?: string;
   /** Error Message (on failure) */
   readonly errorMessage?: string;
-  /** Whether MFA is Required */
-  readonly requireMfa?: boolean;
-  /** MFA Session Identifier */
-  readonly mfaSession?: string;
   /** Identity ID (Snowflake, stringified). Mirrors backend `identityId`. */
   readonly identityId?: string;
   /** Display name resolved from tenant principal or identity username. */

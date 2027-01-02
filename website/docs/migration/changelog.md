@@ -1925,10 +1925,11 @@ All notable changes to Brix Framework are documented here.
   Emotion under `/ui` and the name `UIRuntime`. The bundler's shared configuration keeps React to one copy. The entries `react`, `router`,
   `state`, `mf-config`, `versions` and `runtime-identity` stay. To do: take components from `useUI()`; a plugin may not use MUI itself.
 - **Types that an older login left behind in `@brix-sdk/runtime-sdk-api-web`:** `AuthSessionInstallProvider` and
-  `AuthSessionInstallCredentials`, with which a page that completed a login handed its token to the host; `mustChangePassword` of `LoginResult`;
-  and the stage `'mfa-challenge'` of `VerifiedBootstrapContext`. No login of Brix sets them. A browser holds no token (root
-  BRX-RS-SECURITY-012): `AuthCapability.login()` leads to the login, whose pages ask for everything it needs, and the BFF keeps the session.
-  A host of your own that still hands `@brix-sdk/platform-auth-web` a context with that stage has nobody signed in, as with any unknown stage.
+  `AuthSessionInstallCredentials`, with which a page that completed a login handed its token to the host; `requireMfa`, `mfaSession` and
+  `mustChangePassword` of `LoginResult`; and the stage `'mfa-challenge'` of `VerifiedBootstrapContext`. No login of Brix sets them. A browser
+  holds no token (root BRX-RS-SECURITY-012): `AuthCapability.login()` leads to the login, whose pages ask for everything it needs, and the BFF
+  keeps the session. A host of your own that still hands `@brix-sdk/platform-auth-web` a context with that stage has nobody signed in, as with
+  any unknown stage.
 - **Login and helper types that nothing used in `@brix-sdk/runtime-sdk-api-web`:** `LoginStep` and `TenantOption` with the members `status`,
   `identityToken` and `tenantOptions` of `LoginResult`; `BaseUser`, `AuthInfo`, `TenantFeature`, `TenantCapabilityConfig`, `CapabilityMetadata`,
   `SimpleCapabilityProvider`, `RouteChangeListener`, `Optional`, `RequiredFields`, `DeepReadonly`, `ApiResponse`, `ApiError`, `PagedResponse`,
