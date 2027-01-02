@@ -2,8 +2,7 @@
   "$schema": "https://typedoc.org/schema.json",
   "entryPoints": [
     "packages/client/platform-auth-web/src/index.ts",
-    "packages/client/platform-navigation-web/src/index.ts",
-    "packages/client/platform-shared/src/index.ts"
+    "packages/client/platform-navigation-web/src/index.ts"
   ],
   "out": "docs/api",
   "name": "Brix Platform Commons API Documentation",

@@ -53,12 +53,8 @@ $phase2 = @(
 
 # Phase 3: Platform Capabilities
 $phase3 = @(
-    @{ path = "packages/@brix/platform-commons/packages/client/platform-shared"; name = "@brix-sdk/platform-shared" },
-    @{ path = "packages/@brix/platform-commons/packages/client/platform-config-web"; name = "@brix-sdk/platform-config-web" },
     @{ path = "packages/@brix/platform-commons/packages/client/platform-i18n-web"; name = "@brix-sdk/platform-i18n-web" },
     @{ path = "packages/@brix/platform-commons/packages/client/platform-navigation-web"; name = "@brix-sdk/platform-navigation-web" },
-    @{ path = "packages/@brix/platform-commons/packages/client/platform-router-web"; name = "@brix-sdk/platform-router-web" },
-    @{ path = "packages/@brix/platform-commons/packages/client/platform-state-web"; name = "@brix-sdk/platform-state-web" },
     @{ path = "packages/@brix/platform-commons/packages/client/platform-auth-web"; name = "@brix-sdk/platform-auth-web" }
 )
 

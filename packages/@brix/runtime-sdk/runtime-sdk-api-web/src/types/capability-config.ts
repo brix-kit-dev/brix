@@ -224,7 +224,7 @@ export interface ConfigCapabilityImplOptions {
  * Abstract router service interface for navigation config.
  *
  * Defines the router contract required by NavigationCapabilityImpl
- * without depending on the concrete RouterService from platform-router-web.
+ * without depending on a concrete RouterService.
  *
  * @since 3.2.0
  */

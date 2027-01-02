@@ -416,31 +416,6 @@ importers:
         specifier: ^5.3.2
         version: 5.9.3
 
-  packages/@brix/platform-commons/packages/client/platform-config-web:
-    dependencies:
-      '@brix-sdk/runtime-sdk-api-web':
-        specifier: workspace:*
-        version: link:../../../../runtime-sdk/runtime-sdk-api-web
-    devDependencies:
-      '@brix-sdk/eslint-config-architecture':
-        specifier: workspace:*
-        version: link:../../../../platform-devtools/eslint-config-architecture
-      '@vitest/coverage-v8':
-        specifier: ^1.2.0
-        version: 1.6.1(vitest@1.6.1)
-      rimraf:
-        specifier: ^5.0.5
-        version: 5.0.10
-      tsup:
-        specifier: ^8.0.1
-        version: 8.5.1(typescript@5.9.3)
-      typescript:
-        specifier: ^5.3.2
-        version: 5.9.3
-      vitest:
-        specifier: ^1.2.0
-        version: 1.6.1(@types/node@20.19.34)(jsdom@24.1.3)
-
   packages/@brix/platform-commons/packages/client/platform-design-tokens:
     devDependencies:
       '@brix-sdk/eslint-config-architecture':
@@ -611,105 +586,12 @@ importers:
 
   packages/@brix/platform-commons/packages/client/platform-navigation-web:
     dependencies:
-      '@brix-sdk/platform-router-web':
-        specifier: workspace:*
-        version: link:../platform-router-web
       '@brix-sdk/runtime-sdk-api-web':
         specifier: workspace:*
         version: link:../../../../runtime-sdk/runtime-sdk-api-web
       '@brix-sdk/shared-runtime-web':
         specifier: workspace:*
         version: link:../../../../shared-runtime/shared-runtime-web
-    devDependencies:
-      '@brix-sdk/eslint-config-architecture':
-        specifier: workspace:*
-        version: link:../../../../platform-devtools/eslint-config-architecture
-      '@types/react':
-        specifier: ^18.2.43
-        version: 18.3.28
-      '@vitest/coverage-v8':
-        specifier: ^1.2.0
-        version: 1.6.1(vitest@1.6.1)
-      react:
-        specifier: ^18.2.0
-        version: 18.3.1
-      rimraf:
-        specifier: ^5.0.5
-        version: 5.0.10
-      tsup:
-        specifier: ^8.0.1
-        version: 8.5.1(typescript@5.9.3)
-      typescript:
-        specifier: ^5.3.2
-        version: 5.9.3
-      vitest:
-        specifier: ^1.2.0
-        version: 1.6.1(@types/node@20.19.34)(jsdom@24.1.3)
-
-  packages/@brix/platform-commons/packages/client/platform-router-web:
-    dependencies:
-      '@brix-sdk/shared-runtime-web':
-        specifier: workspace:*
-        version: link:../../../../shared-runtime/shared-runtime-web
-      react-router-dom:
-        specifier: ^6.22.0
-        version: 6.30.3(react-dom@18.3.1)(react@18.3.1)
-    devDependencies:
-      '@brix-sdk/eslint-config-architecture':
-        specifier: workspace:*
-        version: link:../../../../platform-devtools/eslint-config-architecture
-      '@types/react':
-        specifier: ^18.2.43
-        version: 18.3.28
-      '@types/react-dom':
-        specifier: ^18.2.17
-        version: 18.3.7(@types/react@18.3.28)
-      react:
-        specifier: ^18.2.0
-        version: 18.3.1
-      react-dom:
-        specifier: ^18.2.0
-        version: 18.3.1(react@18.3.1)
-      rimraf:
-        specifier: ^5.0.5
-        version: 5.0.10
-      tsup:
-        specifier: ^8.0.1
-        version: 8.5.1(typescript@5.9.3)
-      typescript:
-        specifier: ^5.3.2
-        version: 5.9.3
-
-  packages/@brix/platform-commons/packages/client/platform-shared:
-    dependencies:
-      '@brix-sdk/runtime-sdk-api-web':
-        specifier: workspace:*
-        version: link:../../../../runtime-sdk/runtime-sdk-api-web
-    devDependencies:
-      '@brix-sdk/eslint-config-architecture':
-        specifier: workspace:*
-        version: link:../../../../platform-devtools/eslint-config-architecture
-      rimraf:
-        specifier: ^5.0.5
-        version: 5.0.10
-      tsup:
-        specifier: ^8.0.1
-        version: 8.5.1(typescript@5.9.3)
-      typescript:
-        specifier: ^5.3.2
-        version: 5.9.3
-
-  packages/@brix/platform-commons/packages/client/platform-state-web:
-    dependencies:
-      '@brix-sdk/runtime-sdk-api-web':
-        specifier: workspace:*
-        version: link:../../../../runtime-sdk/runtime-sdk-api-web
-      '@brix-sdk/shared-runtime-web':
-        specifier: workspace:*
-        version: link:../../../../shared-runtime/shared-runtime-web
-      zustand:
-        specifier: ^4.5.0
-        version: 4.5.7(@types/react@18.3.28)(react@18.3.1)
     devDependencies:
       '@brix-sdk/eslint-config-architecture':
         specifier: workspace:*

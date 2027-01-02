@@ -11,8 +11,7 @@
   "linked": [
     [
       "@brix/platform-auth-web",
-      "@brix/platform-navigation-web",
-      "@brix/platform-shared"
+      "@brix/platform-navigation-web"
     ]
   ],
   "access": "public",

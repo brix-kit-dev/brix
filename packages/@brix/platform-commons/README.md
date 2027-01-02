@@ -36,12 +36,8 @@ Layer 1: Plugin Layer                        <- must not depend directly on plat
 packages/
 ©À©¤©¤ client/
 ©¦   ©À©¤©¤ platform-auth-web/
-©¦   ©À©¤©¤ platform-config-web/
 ©¦   ©À©¤©¤ platform-i18n-web/
 ©¦   ©À©¤©¤ platform-navigation-web/
-©¦   ©À©¤©¤ platform-router-web/
-©¦   ©À©¤©¤ platform-shared/
-©¦   ©¸©¤©¤ platform-state-web/
 ©¸©¤©¤ server/
     ©À©¤©¤ platform-auth/
     ©À©¤©¤ platform-common/
@@ -56,9 +52,8 @@ packages/
 | Module | Package | Primary Responsibility |
 |--------|---------|------------------------|
 | Authentication | `@brix-sdk/platform-auth-web`, `@brix-sdk/platform-hosted-login-web` | identity integration and user-facing auth flows |
-| Configuration | `@brix-sdk/platform-config-web` | runtime configuration access |
-| Navigation | `@brix-sdk/platform-navigation-web`, `@brix-sdk/platform-router-web` | routing and navigation orchestration |
-| Shared runtime helpers | `@brix-sdk/platform-shared`, `@brix-sdk/platform-state-web`, `@brix-sdk/platform-i18n-web` | shared client-side platform capabilities |
+| Navigation | `@brix-sdk/platform-navigation-web` | routing and navigation orchestration |
+| Translations | `@brix-sdk/platform-i18n-web` | texts of the pages in the languages of a host |
 
 ### Server Modules
 

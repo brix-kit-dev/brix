@@ -1878,6 +1878,10 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **Four web packages that nothing used:** `@brix-sdk/platform-shared` (helpers for ids, dates, checks and retries),
+  `@brix-sdk/platform-config-web`, `@brix-sdk/platform-router-web` and `@brix-sdk/platform-state-web` (implementations of capabilities
+  that no host installs). npm keeps their 1.0.0; no later version follows. To do: take `BaseEvent` and the other event types from
+  `@brix-sdk/runtime-sdk-api-web`. The contracts `ConfigStoreCapability` and `PluginStateCapability` stay there, for a host that brings its own.
 - **The two packages of the old sign-in:** `@brix-sdk/platform-auth-ui-web` (login and register forms, Google buttons,
   `PermissionGate`, `usePermission`) and `@brix-sdk/platform-auth-service-web` (a login that kept its tokens in the browser).
   No page used them, the server no longer has the paths that they called, and npm has neither. Signing in happens on the host's

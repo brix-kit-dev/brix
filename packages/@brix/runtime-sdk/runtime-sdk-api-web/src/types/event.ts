@@ -20,7 +20,7 @@
  * @version 3.3.0
  *
  * [v3.3 Changes - Phase 3 Contract Layer Cleanup]
- * - Migrated BaseEvent, MetadataEvent from platform-shared to runtime-sdk-api-web (LL3 compliance)
+ * - BaseEvent and MetadataEvent moved to runtime-sdk-api-web (LL3 compliance)
  * - Added EventPriority, EventSubscriptionOptions, EventPublishOptions contract types
  * - runtime-sdk-api-web is now the authoritative source for all event contract types
  *
@@ -59,7 +59,7 @@
  * }
  * ```
  *
- * @since 3.3.0 Migrated from platform-shared (LL3 compliance)
+ * @since 3.3.0
  */
 export interface BaseEvent {
   /**
@@ -113,7 +113,7 @@ export interface BaseEvent {
  * };
  * ```
  *
- * @since 3.3.0 Migrated from platform-shared (LL3 compliance)
+ * @since 3.3.0
  */
 export interface MetadataEvent extends BaseEvent {
   /**
@@ -138,7 +138,7 @@ export interface MetadataEvent extends BaseEvent {
  *   <li>`critical`: System-critical events, error handling, security alerts</li>
  * </ul>
  *
- * @since 3.3.0 Migrated from platform-shared (LL3 compliance)
+ * @since 3.3.0
  */
 export type EventPriority = 'low' | 'normal' | 'high' | 'critical';
 
@@ -163,7 +163,7 @@ export type EventPriority = 'low' | 'normal' | 'high' | 'critical';
  * });
  * ```
  *
- * @since 3.3.0 Migrated from platform-shared (LL3 compliance)
+ * @since 3.3.0
  */
 export interface EventSubscriptionOptions {
   /**
@@ -209,7 +209,7 @@ export interface EventSubscriptionOptions {
  * });
  * ```
  *
- * @since 3.3.0 Migrated from platform-shared (LL3 compliance)
+ * @since 3.3.0
  */
 export interface EventPublishOptions {
   /**
