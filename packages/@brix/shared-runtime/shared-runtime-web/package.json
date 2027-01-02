@@ -27,11 +27,6 @@
       "import": "./dist/state.js",
       "default": "./dist/state.js"
     },
-    "./ui": {
-      "types": "./dist/types/ui.d.ts",
-      "import": "./dist/ui.js",
-      "default": "./dist/ui.js"
-    },
     "./mf-config": {
       "types": "./dist/types/mf-shared-config.d.ts",
       "import": "./dist/mf-shared-config.js",
@@ -41,11 +36,6 @@
       "types": "./dist/types/versions.d.ts",
       "import": "./dist/versions.js",
       "default": "./dist/versions.js"
-    },
-    "./globals": {
-      "types": "./dist/types/globals.d.ts",
-      "import": "./dist/globals.js",
-      "default": "./dist/globals.js"
     },
     "./runtime-identity": {
       "types": "./dist/types/runtime-identity.d.ts",

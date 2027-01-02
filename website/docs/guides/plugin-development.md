@@ -662,7 +662,7 @@ import React, { useState } from 'react';
 import { useReservations } from '../hooks/useReservations';
 import { ReservationCard } from '../components/ReservationCard';
 import { CreateReservationModal } from '../components/CreateReservationModal';
-import { LoadingSpinner } from '@brix/shared-runtime-web/ui';
+import { useUI } from '@brix-sdk/runtime-sdk-react';
 
 /**
  * Reservation list page.
@@ -685,6 +685,7 @@ export function ReservationListPage() {
   } = useReservations();
   
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const { Spin } = useUI();
   
   if (error) {
     return (
@@ -709,7 +710,7 @@ export function ReservationListPage() {
       </header>
       
       {loading && reservations.length === 0 ? (
-        <LoadingSpinner />
+        <Spin />
       ) : (
         <>
           <div className="reservation-grid">

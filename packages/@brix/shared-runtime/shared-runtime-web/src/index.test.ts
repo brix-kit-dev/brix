@@ -35,12 +35,7 @@ import {
   mergeSharedConfig,
   getSharedPackageNames,
 
-  // Global injection exports
-  injectGlobals,
-  checkGlobalsInjected,
-  getGlobalReact,
-  getGlobalReactDOM,
-  clearGlobals,
+  // Runtime identity exports
   createFrontendRuntimeIdentityEvidence,
   publishFrontendRuntimeIdentityEvidence,
 
@@ -48,7 +43,6 @@ import {
   ReactRuntime,
   RouterRuntime,
   StateRuntime,
-  UIRuntime,
 } from './index';
 
 describe('index exports', () => {
@@ -85,16 +79,6 @@ describe('index exports', () => {
     });
   });
 
-  describe('global injection exports', () => {
-    it('should export injection functions', () => {
-      expect(typeof injectGlobals).toBe('function');
-      expect(typeof checkGlobalsInjected).toBe('function');
-      expect(typeof getGlobalReact).toBe('function');
-      expect(typeof getGlobalReactDOM).toBe('function');
-      expect(typeof clearGlobals).toBe('function');
-    });
-  });
-
   describe('runtime identity exports', () => {
     it('should export runtime identity evidence functions', () => {
       expect(typeof createFrontendRuntimeIdentityEvidence).toBe('function');
@@ -121,13 +105,6 @@ describe('index exports', () => {
       expect(StateRuntime).toBeDefined();
       expect(typeof StateRuntime.create).toBe('function');
       expect(typeof StateRuntime.createStore).toBe('function');
-    });
-
-    it('should export UIRuntime namespace', () => {
-      expect(UIRuntime).toBeDefined();
-      expect(UIRuntime.Button).toBeDefined();
-      expect(UIRuntime.TextField).toBeDefined();
-      expect(typeof UIRuntime.styled).toBe('function');
     });
   });
 });

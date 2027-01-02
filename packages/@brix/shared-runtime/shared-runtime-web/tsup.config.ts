@@ -20,7 +20,7 @@
  * dependencies in Module Federation environments.
  *
  * Build outputs multiple entry points to support tree-shaking and selective
- * imports for different use cases (react, router, state, ui, mf-config).
+ * imports for different use cases (react, router, state, mf-config).
  */
 import { defineConfig } from 'tsup';
 import { readFileSync, readdirSync } from 'fs';
@@ -88,10 +88,8 @@ export default defineConfig({
    * - react.ts: React and ReactDOM re-exports
    * - router.ts: React Router re-exports
    * - state.ts: Zustand state management re-exports
-   * - ui.ts: MUI and Emotion re-exports
    * - mf-shared-config.ts: Module Federation shared configuration
    * - versions.ts: Version constants for runtime dependencies
-   * - globals.ts: Global injection utilities for legacy compatibility
    * - runtime-identity.ts: Browser-readable runtime singleton evidence
    */
   entry: [
@@ -99,10 +97,8 @@ export default defineConfig({
     'src/react.ts',
     'src/router.ts',
     'src/state.ts',
-    'src/ui.ts',
     'src/mf-shared-config.ts',
     'src/versions.ts',
-    'src/globals.ts',
     'src/runtime-identity.ts',
   ],
 
@@ -142,9 +138,6 @@ export default defineConfig({
     'react-router-dom',
     'zustand',
     'zustand/middleware',
-    '@mui/material',
-    '@emotion/react',
-    '@emotion/styled',
   ],
 
   /**

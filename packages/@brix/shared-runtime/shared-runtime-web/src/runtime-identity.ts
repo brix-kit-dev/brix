@@ -61,6 +61,9 @@ export interface FrontendRuntimeIdentityEvidence {
 
 declare global {
   interface Window {
+    /** Brix sets neither: another script on the page may, and then the evidence says whether it is the same copy. */
+    React?: typeof React;
+    ReactDOM?: typeof ReactDOM;
     __BRIX_FRONTEND_RUNTIME_IDENTITY__?: FrontendRuntimeIdentityEvidence;
   }
 }

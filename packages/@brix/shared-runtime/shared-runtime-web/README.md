@@ -25,7 +25,7 @@ This package solves these by:
 1. âœ?Providing canonical versions for all runtime dependencies
 2. âœ?Exporting pre-configured Module Federation shared configurations  
 3. âœ?Re-exporting runtime APIs for consistent imports
-4. âœ?Offering utilities for global injection and version checking
+4. âœ?Offering utilities for version checking
 
 ## Installation
 
@@ -37,14 +37,12 @@ pnpm add @brix-sdk/shared-runtime-web
 
 | Export Path | Description |
 |-------------|-------------|
-| `@brix-sdk/shared-runtime-web` | Version constants, MF config, global injection |
+| `@brix-sdk/shared-runtime-web` | Version constants, MF config |
 | `@brix-sdk/shared-runtime-web/react` | React and ReactDOM re-exports |
 | `@brix-sdk/shared-runtime-web/router` | React Router re-exports |
 | `@brix-sdk/shared-runtime-web/state` | Zustand state management re-exports |
-| `@brix-sdk/shared-runtime-web/ui` | MUI and Emotion re-exports |
 | `@brix-sdk/shared-runtime-web/mf-config` | Module Federation shared configuration |
 | `@brix-sdk/shared-runtime-web/versions` | Version constants and utilities |
-| `@brix-sdk/shared-runtime-web/globals` | Global window injection utilities |
 
 ## Usage
 
@@ -69,11 +67,7 @@ export default {
 
 ```typescript
 // bootstrap.ts
-import { injectGlobals } from '@brix-sdk/shared-runtime-web';
 import { createRoot } from '@brix-sdk/shared-runtime-web/react';
-
-// Inject globals for legacy compatibility (optional)
-injectGlobals();
 
 // Create React root
 const root = createRoot(document.getElementById('root')!);
@@ -104,24 +98,21 @@ export default {
 // PartnersApp.tsx
 import { useState, useEffect } from '@brix-sdk/shared-runtime-web/react';
 import { useNavigate, Link } from '@brix-sdk/shared-runtime-web/router';
-import { create } from '@brix-sdk/shared-runtime-web/state';
-import { Button, TextField, Box } from '@brix-sdk/shared-runtime-web/ui';
+import { useUI } from '@brix-sdk/runtime-sdk-react';
 
 // Plugin component using shared runtime
 export function PartnersApp() {
   const [name, setName] = useState('');
   const navigate = useNavigate();
-  
+  const { Button, Input, Stack } = useUI();
+
   return (
-    <Box p={2}>
-      <TextField 
-        value={name} 
-        onChange={(e) => setName(e.target.value)} 
-      />
-      <Button variant="contained" onClick={() => navigate('/dashboard')}>
+    <Stack>
+      <Input value={name} onChange={(e) => setName(e.target.value)} />
+      <Button variant="primary" onClick={() => navigate('/dashboard')}>
         Go to Dashboard
       </Button>
-    </Box>
+    </Stack>
   );
 }
 ```
@@ -211,35 +202,11 @@ const packages = getSharedPackageNames();
 // ['react', 'react-dom', 'react-router-dom', ...]
 ```
 
-### Global Injection APIs
-
-```typescript
-import {
-  injectGlobals,
-  checkGlobalsInjected,
-  getGlobalReact,
-  getGlobalReactDOM,
-  clearGlobals,
-} from '@brix-sdk/shared-runtime-web/globals';
-
-// Inject React into window (Host only)
-injectGlobals();
-
-// Check injection status
-if (checkGlobalsInjected()) {
-  console.log('Globals available');
-}
-
-// Access global React (for debugging)
-const react = getGlobalReact();
-console.log('React version:', react?.version);
-```
-
 ## Architecture Context
 
-According to v3.0.7 Architecture Blueprint Constraint 8:
-
-> "All frontend runtime dependencies (React, Router, State, UI) MUST be obtained from @brix-sdk/shared-runtime-web."
+Every UI host has one React, one router and one state library (root blueprint BRX-RS-UI-002, frontend blueprint
+BRX-FE-RUNTIME-001), and plugins take them from this package. Components come from `useUI()` of
+`@brix-sdk/runtime-sdk-react`, never from a UI library (BRX-FE-UI-001).
 
 This package sits at **Layer 2B** and is consumed by:
 

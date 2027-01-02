@@ -1920,6 +1920,10 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **The entries `globals` and `ui` of `@brix-sdk/shared-runtime-web`, which nothing used:** `injectGlobals`, `checkGlobalsInjected`,
+  `getGlobalReact`, `getGlobalReactDOM` and `clearGlobals`, which put the host's React on `window` for other scripts, and the whole of MUI and
+  Emotion under `/ui` and the name `UIRuntime`. The bundler's shared configuration keeps React to one copy. The entries `react`, `router`,
+  `state`, `mf-config`, `versions` and `runtime-identity` stay. To do: take components from `useUI()`; a plugin may not use MUI itself.
 - **Types that an older login left behind in `@brix-sdk/runtime-sdk-api-web`:** `AuthSessionInstallProvider` and
   `AuthSessionInstallCredentials`, with which a page that completed a login handed its token to the host; `mustChangePassword` of `LoginResult`;
   and the stage `'mfa-challenge'` of `VerifiedBootstrapContext`. No login of Brix sets them. A browser holds no token (root

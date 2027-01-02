@@ -36,14 +36,14 @@
  * 1. Providing canonical versions for all runtime dependencies
  * 2. Exporting pre-configured Module Federation shared configurations
  * 3. Re-exporting runtime APIs for consistent imports
- * 4. Offering utilities for global injection and version checking
+ * 4. Offering utilities for version checking
  *
  * ## Architecture Context
  *
- * According to v3.0.7 Architecture Blueprint Constraint 8:
- *
- * > "All frontend runtime dependencies (React, Router, State, UI) MUST be
- * > obtained from @brix/shared-runtime-web."
+ * Every UI host has one React, one router and one state library (root blueprint
+ * BRX-RS-UI-002, frontend blueprint BRX-FE-RUNTIME-001), and plugins take them
+ * from this package. Components come from `useUI()` of
+ * `@brix-sdk/runtime-sdk-react`, never from a UI library (BRX-FE-UI-001).
  *
  * This package sits at Layer 2B and is consumed by:
  * - Layer 1: Plugins (business logic)
@@ -54,14 +54,12 @@
  *
  * | Export Path          | Description                                    |
  * |----------------------|------------------------------------------------|
- * | (main)              | Version constants, MF config, global injection |
+ * | (main)              | Version constants, MF config                   |
  * | /react              | React and ReactDOM re-exports                  |
  * | /router             | React Router re-exports                        |
  * | /state              | Zustand state management re-exports            |
- * | /ui                 | MUI and Emotion re-exports                     |
  * | /mf-config          | Module Federation shared configuration         |
  * | /versions           | Version constants and utilities                |
- * | /globals            | Global window injection utilities              |
  * | /runtime-identity   | Runtime singleton identity evidence            |
  *
  * ## Usage Examples
@@ -78,10 +76,8 @@
  * });
  *
  * // bootstrap.ts
- * import { injectGlobals } from '@brix/shared-runtime-web';
  * import { createRoot } from '@brix/shared-runtime-web/react';
  *
- * injectGlobals();
  * const root = createRoot(document.getElementById('root')!);
  * root.render(<App />);
  * ```
@@ -103,7 +99,7 @@
  * import { useState, useEffect } from '@brix/shared-runtime-web/react';
  * import { useNavigate, Link } from '@brix/shared-runtime-web/router';
  * import { create } from '@brix/shared-runtime-web/state';
- * import { Button, TextField } from '@brix/shared-runtime-web/ui';
+ * import { useUI } from '@brix-sdk/runtime-sdk-react';
  * ```
  *
  * ### Adapter Development
@@ -118,11 +114,9 @@
  *
  * @see {@link ./versions.ts} - Version constants
  * @see {@link ./mf-shared-config.ts} - MF configuration functions
- * @see {@link ./globals.ts} - Global injection utilities
  * @see {@link ./react.ts} - React re-exports
  * @see {@link ./router.ts} - Router re-exports
  * @see {@link ./state.ts} - State management re-exports
- * @see {@link ./ui.ts} - UI library re-exports
  */
 
 // =============================================================================
@@ -165,21 +159,8 @@ export {
 } from './mf-shared-config';
 
 // =============================================================================
-// Global Injection
+// Runtime Identity
 // =============================================================================
-
-/**
- * Re-export global injection utilities.
- *
- * These are used by the Host to set up global React for legacy compatibility.
- */
-export {
-  injectGlobals,
-  checkGlobalsInjected,
-  getGlobalReact,
-  getGlobalReactDOM,
-  clearGlobals,
-} from './globals';
 
 export {
   FRONTEND_RUNTIME_IDENTITY_GLOBAL,
@@ -238,18 +219,3 @@ export * as RouterRuntime from './router';
  * ```
  */
 export * as StateRuntime from './state';
-
-/**
- * UI runtime as a namespace.
- * Provides access to all MUI and Emotion APIs under a single import.
- *
- * @example
- * ```typescript
- * import { UIRuntime } from '@brix/shared-runtime-web';
- *
- * const StyledDiv = UIRuntime.styled('div')`
- *   padding: 16px;
- * `;
- * ```
- */
-export * as UIRuntime from './ui';

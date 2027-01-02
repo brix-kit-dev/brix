@@ -62,7 +62,7 @@ new ModuleFederationPlugin({
 
 # In code
 import { useState } from '@brix-sdk/shared-runtime-web/react';
-import { Button } from '@brix-sdk/shared-runtime-web/ui';
+import { useUI } from '@brix-sdk/runtime-sdk-react';
 ```
 
 ## Development
