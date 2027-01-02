@@ -16,7 +16,8 @@ import io.runtime.sdk.capability.JwtIssuerCapability.AuthenticationContext;
 public enum ConsoleClient {
 
     /** Staff of the tenants, in the tenant that the login selected, always with two factors. */
-    TENANT("tenant-console", "/bff", "/auth/login", "/auth/error", null, HostedLoginAuthentication.CONTEXT_ACTOR,
+    TENANT("tenant-console", "/bff", "/auth/login", "/auth/error", "/auth/verified",
+            HostedLoginAuthentication.CONTEXT_ACTOR,
             Set.of(AuthenticationContext.TWO_FACTORS, AuthenticationContext.PHISHING_RESISTANT)),
     /** The platform's administrators, in no tenant, every time with a phishing-resistant authenticator. */
     PLATFORM("platform-console", "/bff/platform", "/auth/platform/login", "/auth/platform/error",
@@ -82,8 +83,7 @@ public enum ConsoleClient {
 
     /**
      * The page at which a login ends that only confirmed who is signed in, as before a sensitive operation (root
-     * {@code BRX-RS-SECURITY-015}), so that the console's page stays as it is; {@code null} when no operation of the
-     * console asks for that.
+     * {@code BRX-RS-SECURITY-015}), so that the console's page stays as it is.
      */
     public String verifiedPath() {
         return verifiedPath;

@@ -25,12 +25,15 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import io.brix.platform.tenant.core.IdGenerator;
 import io.brix.platform.tenant.entity.Tenant;
+import io.brix.platform.tenant.entity.TenantAuditLog;
 import io.brix.platform.tenant.entity.TenantInvitation;
 import io.brix.platform.tenant.entity.TenantMember;
 import io.brix.platform.tenant.entity.TenantPrincipal;
 import io.brix.platform.tenant.enums.InvitationPurpose;
 import io.brix.platform.tenant.enums.TenantStatus;
+import io.brix.platform.tenant.repository.TenantAuditLogRepository;
 import io.brix.platform.tenant.repository.TenantInvitationRepository;
 import io.brix.platform.tenant.repository.TenantMemberRepository;
 import io.brix.platform.tenant.repository.TenantPrincipalRepository;
@@ -44,7 +47,8 @@ import io.runtime.sdk.capability.UnitOfWork;
 /**
  * Tenant-owned implementation for identity-driven tenant context discovery.
  *
- * <p>This bean owns only tenant membership/principalship reads. Global identity
+ * <p>This bean owns only tenant membership/principalship reads and the tenant's
+ * record of a confirmation. Global identity
  * credential and platform-admin state live behind
  * {@code IdentityAccountCapability} in platform-identity.</p>
  *
@@ -57,17 +61,23 @@ public class TenantAccessCapabilityImpl implements TenantAccessCapability {
     private final TenantPrincipalRepository principalRepository;
     private final TenantRepository tenantRepository;
     private final TenantInvitationRepository invitationRepository;
+    private final TenantAuditLogRepository auditRepository;
+    private final IdGenerator idGenerator;
     private final UnitOfWork unitOfWork;
 
     public TenantAccessCapabilityImpl(TenantMemberRepository memberRepository,
                                       TenantPrincipalRepository principalRepository,
                                       TenantRepository tenantRepository,
                                       TenantInvitationRepository invitationRepository,
+                                      TenantAuditLogRepository auditRepository,
+                                      IdGenerator idGenerator,
                                       UnitOfWork unitOfWork) {
         this.memberRepository = memberRepository;
         this.principalRepository = principalRepository;
         this.tenantRepository = tenantRepository;
         this.invitationRepository = invitationRepository;
+        this.auditRepository = auditRepository;
+        this.idGenerator = idGenerator;
         this.unitOfWork = unitOfWork;
     }
 
@@ -140,6 +150,25 @@ public class TenantAccessCapabilityImpl implements TenantAccessCapability {
     public Optional<TenantMembershipRecord> findMembership(Long identityId, Long tenantId) {
         return unitOfWork.readOnly(() -> memberRepository.findByTenantIdAndIdentityId(tenantId, identityId)
                 .flatMap(m -> membership(m, tenantRepository.findById(tenantId))));
+    }
+
+    @Override
+    public Optional<TenantMembershipRecord> recordReverification(Long identityId, Long tenantId) {
+        return unitOfWork.required(() -> {
+            Optional<TenantMembershipRecord> membership = memberRepository.findByTenantIdAndIdentityId(tenantId, identityId)
+                    .flatMap(m -> membership(m, tenantRepository.findById(tenantId)));
+            membership.ifPresent(member -> {
+                TenantAuditLog record = new TenantAuditLog();
+                record.setId(idGenerator.nextId());
+                record.setTenantId(tenantId);
+                record.setActorRefId(member.memberId());
+                record.setAction("MEMBER_REVERIFIED");
+                record.setResourceType("TENANT_MEMBER");
+                record.setResourceId(Long.toString(member.memberId()));
+                auditRepository.saveAndFlush(record);
+            });
+            return membership;
+        });
     }
 
     @Override

@@ -11,10 +11,17 @@ const ORIGIN = 'https://console.example.test';
 
 const INVITATION = { tenantName: 'New Clinic', inviteeEmail: 'owner@clinic.test', kind: 'FIRST_OWNER' as const };
 
+const CONFIRMATION = { account: 'staff@example.test', contextId: 'a context' };
+
 function repository(overrides: Partial<HostedLoginRepository> = {}): HostedLoginRepository {
   return {
     state: vi.fn(async (): Promise<LoginStepResponse> => ({ step: 'identify' })),
     openInvitation: vi.fn(async (): Promise<LoginStepResponse> => ({ step: 'password', invitation: INVITATION })),
+    confirm: vi.fn(async (): Promise<LoginStepResponse> => ({ step: 'password', confirmation: CONFIRMATION })),
+    confirmPassword: vi.fn(async (): Promise<LoginStepResponse> => ({ step: 'totp' })),
+    confirmTotp: vi.fn(async (): Promise<LoginStepResponse> => ({
+      step: 'done', continueUrl: `${ORIGIN}/bff/login?returnTo=/auth/verified`,
+    })),
     identify: vi.fn(async (): Promise<LoginStepResponse> => ({ step: 'password' })),
     password: vi.fn(async (): Promise<LoginStepResponse> => ({ step: 'totp' })),
     totp: vi.fn(async (): Promise<LoginStepResponse> => ({
@@ -264,6 +271,119 @@ describe('HostedLoginApp', () => {
 
       expect(await screen.findByText(/Open the invitation link in the mail again/)).toBeTruthy();
       expect(repo.openInvitation).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('the small window that confirms who is signed in (identity-auth BRX-IA-MFA-004)', () => {
+    const VERIFY = '/auth/verify';
+    const CONFIRMED = `${ORIGIN}/bff/login?returnTo=/auth/verified`;
+    const signedOut = { step: 'not-confirmed' as const, error: 'not_signed_in' };
+
+    it('asks for both factors of whoever is signed in, and for nobody else', async () => {
+      const repo = repository();
+      const navigate = renderApp(repo, VERIFY);
+
+      expect(await screen.findByText('Confirm that it is you')).toBeTruthy();
+      expect(screen.getByText('staff@example.test')).toBeTruthy();
+      await enter('Password', 'secret password', 'Next');
+      await enter('Verification code', '123 456', 'Verify');
+
+      const [first, second] = [repo.state, repo.confirm].map((call) => vi.mocked(call).mock.invocationCallOrder[0]);
+      expect(first, 'the CSRF token comes first').toBeLessThan(second);
+      for (const ofALogin of [repo.identify, repo.password, repo.totp]) {
+        expect(ofALogin).not.toHaveBeenCalled();
+      }
+      expect(repo.confirmPassword).toHaveBeenCalledWith(CONFIRMATION.contextId, 'secret password');
+      expect(repo.confirmTotp).toHaveBeenCalledWith('123456');
+      expect(screen.queryByRole('button', { name: 'Use another account' })).toBeNull();
+      await waitFor(() => expect(navigate.mock.calls).toEqual([[CONFIRMED]]));
+    });
+
+    it('asks again after a wrong password', async () => {
+      const confirmPassword = vi.fn<[string, string], Promise<LoginStepResponse>>().mockResolvedValue({ step: 'totp' })
+        .mockResolvedValueOnce({ step: 'password', error: 'invalid_credentials' });
+      renderApp(repository({ confirmPassword }), VERIFY);
+
+      await enter('Password', 'wrong', 'Next');
+      expect(await screen.findByText('The password is incorrect.')).toBeTruthy();
+      await enter('Password', 'secret password', 'Next');
+
+      expect(await screen.findByLabelText('Verification code', { exact: false })).toBeTruthy();
+    });
+
+    it('starts from the beginning when that step is over', async () => {
+      const repo = repository({
+        confirmTotp: vi.fn(async () => ({ step: 'not-confirmed' as const, error: 'step_expired' })),
+      });
+      renderApp(repo, VERIFY);
+      await enter('Password', 'secret password', 'Next');
+      await enter('Verification code', '123456', 'Verify');
+
+      expect(await screen.findByText('This step is no longer valid. Enter your password again.')).toBeTruthy();
+      expect(screen.getByLabelText('Password', { exact: false })).toBeTruthy();
+      expect(repo.confirm).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      ['not_signed_in', /You are signed out.*close this window/i],
+      ['too_many_attempts', /Too many attempts/],
+      ['anything else', /not possible right now/],
+    ])('says without a field why there is nothing to confirm: %s', async (error, text) => {
+      renderApp(repository({ confirm: vi.fn(async () => ({ ...signedOut, error })) }), VERIFY);
+
+      expect(await screen.findByText(text)).toBeTruthy();
+      expect(document.querySelector('input, button')).toBeNull();
+    });
+
+    it('says so, too, when they have left the tenant by the time of the code', async () => {
+      renderApp(repository({ confirmTotp: vi.fn(async () => signedOut) }), VERIFY);
+      await enter('Password', 'secret password', 'Next');
+      await enter('Verification code', '123456', 'Verify');
+      expect(await screen.findByText(/no longer have access to this tenant/)).toBeTruthy();
+    });
+
+    it('leads back to the console when that step is over because somebody else is signed in', async () => {
+      const confirm = vi.fn<[], Promise<LoginStepResponse>>()
+        .mockResolvedValue({ step: 'password', confirmation: { account: 'other@example.test', contextId: 'another' } })
+        .mockResolvedValueOnce({ step: 'password', confirmation: CONFIRMATION });
+      renderApp(repository({
+        confirm, confirmTotp: vi.fn(async () => ({ step: 'not-confirmed' as const, error: 'step_expired' })),
+      }), VERIFY);
+      await enter('Password', 'secret password', 'Next');
+      await enter('Verification code', '123456', 'Verify');
+
+      expect(await screen.findByText(/start again in the staff console/)).toBeTruthy();
+      expect(document.querySelector('input, button')).toBeNull();
+    });
+
+    it('leads back to the console when another tab has changed who is signed in', async () => {
+      const changed = { step: 'not-confirmed' as const, error: 'session_changed' };
+      const repo = repository({ confirmPassword: vi.fn(async () => changed) });
+      renderApp(repo, VERIFY);
+      await enter('Password', 'secret password', 'Next');
+
+      expect(await screen.findByText(/start again in the staff console/)).toBeTruthy();
+      expect(document.querySelector('input, button')).toBeNull();
+      expect(repo.confirm).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not turn into a login when the server cannot be reached', async () => {
+      renderApp(repository({ state: vi.fn(async () => Promise.reject(new TypeError('offline'))) }), VERIFY);
+
+      expect(await screen.findByText(/not possible right now/)).toBeTruthy();
+      expect(document.querySelector('input, button')).toBeNull();
+    });
+
+    it('closes when that is done, and says how to go on in case the browser keeps it open', () => {
+      const close = vi.spyOn(window, 'close').mockImplementation(() => undefined);
+
+      const navigate = renderApp(repository(), '/auth/verified');
+
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(document.body.textContent).toMatch(/close this window and go on in the staff console/);
+      expect(document.querySelector('button, a, input')).toBeNull();
+      expect(navigate).not.toHaveBeenCalled();
+      close.mockRestore();
     });
   });
 

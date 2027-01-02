@@ -22,6 +22,9 @@ import io.runtime.sdk.capability.TenantAccessCapability.InvitationKind;
  * completes in the tenant of the invitation (identity-auth {@code BRX-IA-ONBOARD-002}). The invitation
  * token stays on the server for the rest of the login; the page only held it until it sent it.</p>
  *
+ * <p>Somebody who is signed in and confirms who they are goes through the same steps. Theirs keeps the tenant that they
+ * are in, where the login completes again (root {@code BRX-RS-SECURITY-015}).</p>
+ *
  * @since 3.2.0
  */
 final class LoginTransaction implements Serializable {
@@ -34,21 +37,56 @@ final class LoginTransaction implements Serializable {
     private final Long identityId;
     private final Instant startedAt;
     private final Invitation invitation;
+    private final Confirmation confirmation;
     private String step;
     private Instant authTime;
     private String sid;
     private int ticketGeneration;
 
     LoginTransaction(String identifier, Long identityId, Instant startedAt, String step) {
-        this(identifier, identityId, startedAt, step, null);
+        this(identifier, identityId, startedAt, step, null, null);
     }
 
-    LoginTransaction(String identifier, Long identityId, Instant startedAt, String step, Invitation invitation) {
+    private LoginTransaction(String identifier, Long identityId, Instant startedAt, String step, Invitation invitation,
+                             Confirmation confirmation) {
         this.identifier = identifier;
         this.identityId = identityId;
         this.startedAt = startedAt;
         this.step = step;
         this.invitation = invitation;
+        this.confirmation = confirmation;
+    }
+
+    /** The login that accepts an invitation, before its first factor. */
+    static LoginTransaction accepting(Invitation invitation, String identifier, Long identityId, Instant startedAt) {
+        return new LoginTransaction(identifier, identityId, startedAt, HostedLoginController.STEP_PASSWORD, invitation,
+                null);
+    }
+
+    /** The one in which somebody who is signed in to a tenant confirms who they are, before its first factor. */
+    static LoginTransaction confirming(Confirmation confirmation, String identifier, Long identityId, Instant startedAt) {
+        return new LoginTransaction(identifier, identityId, startedAt, HostedLoginController.STEP_PASSWORD, null,
+                confirmation);
+    }
+
+    /** This login after the right password. */
+    LoginTransaction knownAs(Long identity, String next) {
+        return new LoginTransaction(identifier, identity, startedAt, next, invitation, confirmation);
+    }
+
+    /** Whether somebody who is signed in confirms who they are. */
+    boolean confirms() {
+        return confirmation != null;
+    }
+
+    /** What it is for, in the log. */
+    String purpose() {
+        return confirms() ? "confirmation" : invitation == null ? "login" : "invitation";
+    }
+
+    /** Where somebody confirms who they are, or {@code null} for a login. */
+    Confirmation confirmation() {
+        return confirmation;
     }
 
     /** The invitation this login accepts, or {@code null} for a plain login. */
@@ -101,6 +139,15 @@ final class LoginTransaction implements Serializable {
     /** Starts a new set of selection tickets; earlier ones stop working. */
     int nextTicketGeneration() {
         return ++ticketGeneration;
+    }
+
+    /**
+     * Where somebody who is signed in confirms who they are.
+     *
+     * @param tenantId tenant that they are in
+     * @param contextId their membership there, which nobody else has
+     */
+    record Confirmation(Long tenantId, String contextId) implements Serializable {
     }
 
     /**

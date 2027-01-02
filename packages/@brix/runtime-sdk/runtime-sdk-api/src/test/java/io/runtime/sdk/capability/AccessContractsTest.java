@@ -47,7 +47,8 @@ class AccessContractsTest {
     void everyTenantLookupNamesItsTenantOrIsRegisteredAcrossTenants() {
         assertEquals(List.of("findMembership(Long, Long)", "findMembershipByContext(Long, String)",
             "findPendingFirstOwnerInvitation(String)", "findPendingInvitation(String)",
-            "findPrincipalshipByContext(Long, String)", "getActiveMemberships(Long, DiscoveryContext)"),
+            "findPrincipalshipByContext(Long, String)", "getActiveMemberships(Long, DiscoveryContext)",
+            "recordReverification(Long, Long)"),
             signatures(TenantAccessCapability.class));
     }
 

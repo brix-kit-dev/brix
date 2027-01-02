@@ -11,6 +11,12 @@ const BY_STATUS: Readonly<Record<number, string>> = {
   429: '请求太多了。请等一分钟再试。',
 };
 
+/** What any page may hear of a change. */
+const BY_CODE: Readonly<Record<string, string>> = {
+  // The console has asked for it already: this is what the page hears when nobody did.
+  'auth.step_up_required': '没有确认是您本人，所以没有做。请再试一次，并在小窗口里确认。如果刚才已经确认过，请告诉运维。',
+};
+
 /** The message of an answer that nobody has put into words. */
 const BARE_STATUS = /^HTTP \d{3}\b/;
 
@@ -37,7 +43,7 @@ export function failureText(
   }
   const { errorCode, traceId } = (response ?? {}) as { errorCode?: string; traceId?: string };
   const failed = status >= 500;
-  const known = errorCode === undefined ? undefined : own[errorCode];
+  const known = errorCode === undefined ? undefined : own[errorCode] ?? BY_CODE[errorCode];
   if (known && !failed) {
     return known;
   }

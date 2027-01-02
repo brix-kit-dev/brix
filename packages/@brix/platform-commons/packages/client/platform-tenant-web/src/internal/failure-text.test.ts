@@ -19,6 +19,11 @@ describe('failureText', () => {
     expect(failureText(answered(400))).toBe('服务器没有接受这个请求。（HTTP 400）');
   });
 
+  it('says that somebody has not confirmed who they are, not that they are signed out', () => {
+    expect(failureText(answered(401, { errorCode: 'auth.step_up_required', traceId: 't-1' }), {}, '不知道。'))
+      .toBe('没有确认是您本人，所以没有做。请再试一次，并在小窗口里确认。如果刚才已经确认过，请告诉运维。');
+  });
+
   it('leaves the words of the console as they are, which knows more', () => {
     expect(failureText(answered(403, { errorCode: 'BFF_CSRF_REJECTED' }, '登录已经换过，这次的改动没有保存。请刷新页面再试。')))
       .toBe('登录已经换过，这次的改动没有保存。请刷新页面再试。（BFF_CSRF_REJECTED）');

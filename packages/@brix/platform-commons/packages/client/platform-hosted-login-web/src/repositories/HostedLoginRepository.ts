@@ -15,7 +15,8 @@ export type LoginStepName =
   | 'password-change-required'
   | 'mfa-setup-required'
   | 'invitation-invalid'
-  | 'invitation-setup-required';
+  | 'invitation-setup-required'
+  | 'not-confirmed';
 
 /** The invitation a login accepts, as the API shows it: no token, no tenant ID. */
 export interface InvitationSummary {
@@ -23,6 +24,12 @@ export interface InvitationSummary {
   readonly inviteeEmail: string;
   /** A first owner takes the tenant over, a later member joins it. A kind that this page does not know reads as the second. */
   readonly kind: 'FIRST_OWNER' | 'MEMBER';
+}
+
+/** Who confirms who they are, and their membership in the tenant that they are signed in to. */
+export interface ConfirmationSummary {
+  readonly account: string;
+  readonly contextId: string;
 }
 
 /** A tenant to enter, offered with a one-time selection ticket (multi-tenant 5.1 §9.3). */
@@ -39,12 +46,18 @@ export interface LoginStepResponse {
   readonly error?: string;
   readonly options?: readonly LoginOption[];
   readonly invitation?: InvitationSummary;
+  readonly confirmation?: ConfirmationSummary;
 }
 
 export interface HostedLoginRepository {
   state(): Promise<LoginStepResponse>;
   /** Opens the login of an invitation link; the token is sent this once. */
   openInvitation(token: string): Promise<LoginStepResponse>;
+  /** Whose confirmation it is: that of whoever is signed in to the console. */
+  confirm(): Promise<LoginStepResponse>;
+  /** The steps of that confirmation, which a login in another tab has no part in. */
+  confirmPassword(contextId: string, password: string): Promise<LoginStepResponse>;
+  confirmTotp(code: string): Promise<LoginStepResponse>;
   identify(identifier: string): Promise<LoginStepResponse>;
   password(password: string): Promise<LoginStepResponse>;
   totp(code: string): Promise<LoginStepResponse>;
@@ -64,6 +77,7 @@ const STEPS: readonly LoginStepName[] = [
   'mfa-setup-required',
   'invitation-invalid',
   'invitation-setup-required',
+  'not-confirmed',
 ];
 
 export function createHostedLoginRepository(
@@ -109,12 +123,16 @@ export function createHostedLoginRepository(
       continueUrl: typeof payload?.continueUrl === 'string' ? payload.continueUrl : undefined,
       options: readOptions(payload?.options),
       invitation: readInvitation(payload?.invitation),
+      confirmation: readConfirmation(payload?.confirmation),
     };
   }
 
   return {
     state: () => call('/state', 'GET'),
     openInvitation: (token) => call('/invitation', 'POST', { token }),
+    confirm: () => call('/verify', 'POST', {}),
+    confirmPassword: (contextId, password) => call('/verify/password', 'POST', { contextId, password }),
+    confirmTotp: (code) => call('/verify/totp', 'POST', { code }),
     identify: (identifier) => call('/identify', 'POST', { identifier }),
     password: (password) => call('/password', 'POST', { password }),
     totp: (code) => call('/totp', 'POST', { code }),
@@ -132,6 +150,13 @@ function readInvitation(value: unknown): InvitationSummary | undefined {
       inviteeEmail: invitation.inviteeEmail,
       kind: invitation.kind === 'FIRST_OWNER' ? 'FIRST_OWNER' : 'MEMBER',
     }
+    : undefined;
+}
+
+function readConfirmation(value: unknown): ConfirmationSummary | undefined {
+  const confirmation = value as Record<string, unknown> | null | undefined;
+  return typeof confirmation?.account === 'string' && typeof confirmation.contextId === 'string'
+    ? { account: confirmation.account, contextId: confirmation.contextId }
     : undefined;
 }
 

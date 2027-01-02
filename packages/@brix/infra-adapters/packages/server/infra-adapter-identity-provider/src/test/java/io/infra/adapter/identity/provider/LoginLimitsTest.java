@@ -68,6 +68,9 @@ class LoginLimitsTest {
     @Autowired
     TestCapabilities.FakePasswords passwords;
 
+    @Autowired
+    TestCapabilities.FakeTenants tenants;
+
     @AfterEach
     void open() {
         identities.beforeCode = () -> { };
@@ -75,6 +78,7 @@ class LoginLimitsTest {
         identities.inviteePasswordHash = null;
         identities.inviteeHasNoTotp = false;
         passwords.beforeVerification = () -> { };
+        tenants.ownerElsewhere = false;
     }
 
     @Test
@@ -233,6 +237,36 @@ class LoginLimitsTest {
         assertThat(code(browser, rightCode())).isEqualTo(200);
     }
 
+    /** The window that confirms who is signed in gives nobody more tries than the login: the two count together. */
+    @Test
+    void aConfirmationHasTheTriesOfALogin(CapturedOutput output) {
+        String address = nextAddress();
+        Browser window = signedIn(address, TestCapabilities.STAFF_EMAIL);
+        Browser login = atThePassword(address, TestCapabilities.STAFF_EMAIL);
+        for (int attempt = 1; attempt <= TRIES; attempt++) {
+            assertThat(attempt % 2 == 0 ? password(login, "a guess")
+                    : confirmPassword(window, TestCapabilities.CONTEXT_ID, "a guess")).as("password " + attempt).isEqualTo(401);
+        }
+        assertThat(output).contains("step=password identity=" + TestCapabilities.STAFF_ID + " source=" + address
+                + " purpose=confirmation");
+        assertThat(step(window, "verify", "any", "thing")).as("the window loaded anew").isEqualTo(200);
+        assertThat(confirmPassword(window, TestCapabilities.CONTEXT_ID, TestCapabilities.STAFF_PASSWORD)).isEqualTo(429);
+        assertThat(password(login, TestCapabilities.STAFF_PASSWORD)).isEqualTo(429);
+
+        // Somebody else: the wrong codes of one identity count together for all the tests of this class.
+        tenants.ownerElsewhere = true;
+        address = nextAddress();
+        window = signedIn(address, TestCapabilities.OWNER_EMAIL);
+        assertThat(confirmPassword(window, TestCapabilities.OWNER_CONTEXT, TestCapabilities.STAFF_PASSWORD)).isEqualTo(200);
+        login = atTheCode(address, TestCapabilities.OWNER_EMAIL);
+        for (int attempt = 1; attempt <= TRIES; attempt++) {
+            assertThat(attempt % 2 == 0 ? code(login, WRONG_CODE) : step(window, "verify/totp", "code", WRONG_CODE))
+                    .as("code " + attempt).isEqualTo(401);
+        }
+        assertThat(step(window, "verify/totp", "code", rightCode())).isEqualTo(429);
+        assertThat(code(login, rightCode())).isEqualTo(429);
+    }
+
     /** A number without a unit means milliseconds: no two attempts would be in one window. */
     @Test
     void aHostWhoseWindowLimitsNothingDoesNotStart() {
@@ -315,6 +349,14 @@ class LoginLimitsTest {
         return browser;
     }
 
+    /** A browser whose user is signed in to the staff console. */
+    private static Browser signedIn(String address, String email) {
+        Browser browser = atTheCode(address, email);
+        assertThat(code(browser, rightCode())).isEqualTo(200);
+        browser.navigate(ISSUER + "/bff/login");
+        return browser;
+    }
+
     private static int password(Browser browser, String password) {
         return step(browser, "password", "password", password);
     }
@@ -323,11 +365,18 @@ class LoginLimitsTest {
         return step(browser, "totp", "code", code);
     }
 
+    private static int confirmPassword(Browser browser, String contextId, String password) {
+        return send(browser, "verify/password", "{\"contextId\":\"" + contextId + "\",\"password\":\"" + password + "\"}");
+    }
+
     private static int step(Browser browser, String step, String name, String value) {
+        return send(browser, step, "{\"" + name + "\":\"" + value + "\"}");
+    }
+
+    private static int send(Browser browser, String step, String body) {
         if (browser.csrf == null) {
             browser.csrf = browser.get(ISSUER + "/auth/api/state").json().get("csrfToken").asString();
         }
-        return browser.post(ISSUER + "/auth/api/" + step, "{\"" + name + "\":\"" + value + "\"}",
-                "X-CSRF-TOKEN", browser.csrf).status();
+        return browser.post(ISSUER + "/auth/api/" + step, body, "X-CSRF-TOKEN", browser.csrf).status();
     }
 }

@@ -70,6 +70,8 @@ class IdentityProviderFlowTest {
         registry.add("server.port", () -> PORT);
         registry.add("brix.identity-provider.enabled", () -> "true");
         registry.add("brix.identity-provider.issuer", () -> ISSUER);
+        // All the browsers of this class come from one address; what the limit does is in LoginLimitsTest.
+        registry.add("brix.identity-provider.login.max-requests-per-source-per-minute", () -> 1000);
     }
 
     @Autowired
@@ -319,7 +321,7 @@ class IdentityProviderFlowTest {
     @Test
     void returnPathsStayInsideTheConsole() {
         for (String target : new String[] {"https://attacker.example/", "//attacker.example", "/\\attacker.example",
-                "/platform/tenants", "/tenant/../platform", "/auth/platform/verified"}) {
+                "/platform/tenants", "/tenant/../platform", "/auth/platform/verified", "/auth/verified/x"}) {
             Browser browser = new Browser();
             Browser.Response start = browser.get(ISSUER + "/bff/login?returnTo=" + target.replace("\\", "%5C"));
             browser.get(start.location(), "Accept", "text/html");
@@ -335,7 +337,7 @@ class IdentityProviderFlowTest {
         Browser browser = new Browser();
         Browser.Response first = browser.get(ISSUER + "/auth/login");
         Browser.Response second = browser.get(ISSUER + "/auth/error?reason=login_expired");
-        for (String page : new String[] {"/auth/setup", "/auth/invitation"}) {
+        for (String page : new String[] {"/auth/setup", "/auth/invitation", "/auth/verify", "/auth/verified"}) {
             Browser.Response hosted = browser.get(ISSUER + page);
             assertThat(hosted.status()).as(page).isEqualTo(200);
             assertThat(hosted.header("Referrer-Policy")).as(page).isEqualTo("no-referrer");

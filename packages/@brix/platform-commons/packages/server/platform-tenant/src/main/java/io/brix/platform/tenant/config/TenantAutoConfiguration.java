@@ -200,12 +200,14 @@ public class TenantAutoConfiguration {
      */
     @Bean
     @ConditionalOnMissingBean(TenantAccessCapability.class)
-    public TenantAccessCapability tenantAccessCapability(PersistenceCapability persistence) {
+    public TenantAccessCapability tenantAccessCapability(PersistenceCapability persistence, IdGenerator idGenerator) {
         return new TenantAccessCapabilityImpl(
             persistence.repository(TenantMemberRepository.class),
             persistence.repository(TenantPrincipalRepository.class),
             persistence.repository(TenantRepository.class),
             persistence.repository(TenantInvitationRepository.class),
+            persistence.repository(TenantAuditLogRepository.class),
+            idGenerator,
             persistence.unitOfWork());
     }
 

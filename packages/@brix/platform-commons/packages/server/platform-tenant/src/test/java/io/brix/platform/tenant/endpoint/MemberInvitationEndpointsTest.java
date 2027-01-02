@@ -22,6 +22,8 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
@@ -66,6 +68,8 @@ class MemberInvitationEndpointsTest {
     private static final Map<String, Object> NEW_ADMINISTRATOR = Map.of("email", "new@example.test", "role", "ADMIN");
 
     private final MemberInvitationService invitations = mock(MemberInvitationService.class);
+    /** When the caller has last proved who they are. */
+    private Instant proved = Instant.now();
 
     @Test
     void anOwnerAndAnAdministratorInviteAndOnlyTheOwnerMayAppointOwners() {
@@ -91,6 +95,22 @@ class MemberInvitationEndpointsTest {
             assertRefused(EndpointAccessDeniedException.PERMISSION_DENIED, 403, () -> resend(role, "5"));
             assertRefused(EndpointAccessDeniedException.PERMISSION_DENIED, 403, () -> revoke(role, "5"));
         }
+        verifyNoMoreInteractions(invitations);
+    }
+
+    /** Multi-tenant §9.8.2: whoever has sat down at the computer of somebody who is signed in changes nothing. */
+    @Test
+    void whoHasNotConfirmedWhoTheyAreLatelyOnlyReads() {
+        proved = Instant.now().minus(Duration.ofMinutes(16));
+        PageRequest first = new PageRequest(1, 20, List.of());
+        when(invitations.open(42, AccessScope.TENANT, first)).thenReturn(Page.of(first, List.of(), 0));
+
+        assertRefused(EndpointAccessDeniedException.STEP_UP_REQUIRED, 401, () -> invite("OWNER", NEW_ADMINISTRATOR));
+        assertRefused(EndpointAccessDeniedException.STEP_UP_REQUIRED, 401, () -> resend("OWNER", "5"));
+        assertRefused(EndpointAccessDeniedException.STEP_UP_REQUIRED, 401, () -> revoke("OWNER", "5"));
+        assertEquals(200, list("OWNER", Map.of()).status());
+
+        verify(invitations).open(42, AccessScope.TENANT, first);
         verifyNoMoreInteractions(invitations);
     }
 
@@ -211,9 +231,9 @@ class MemberInvitationEndpointsTest {
         return dispatcher.invoke("DELETE", PATH + "/" + invitation, NO_BODY, Map.of(), staff(role), NO_TRACE);
     }
 
-    private static Map<String, List<String>> staff(String role) {
+    private Map<String, List<String>> staff(String role) {
         return headers(Map.of("x-actor-id", "2001", "x-tenant-id", "42", "x-auth-token-role", "actor",
             "x-auth-token-type", "access", "x-auth-token-scope", "actor", "x-auth-tenant-role-type", role,
-            "x-auth-tenant-ref-id", "7"));
+            "x-auth-tenant-ref-id", "7", "x-auth-acr", "brix:aal2", "x-auth-time", proved.toString()));
     }
 }

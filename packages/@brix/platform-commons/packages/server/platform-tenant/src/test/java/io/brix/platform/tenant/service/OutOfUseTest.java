@@ -26,11 +26,13 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.PlatformTransactionManager;
 
+import io.brix.platform.tenant.core.SnowflakeIdGenerator;
 import io.brix.platform.tenant.enums.InvitationInviterType;
 import io.brix.platform.tenant.enums.InvitationStatus;
 import io.brix.platform.tenant.enums.MemberStatus;
 import io.brix.platform.tenant.enums.PrincipalStatus;
 import io.brix.platform.tenant.enums.TenantStatus;
+import io.brix.platform.tenant.repository.TenantAuditLogRepository;
 import io.brix.platform.tenant.repository.TenantInvitationRepository;
 import io.brix.platform.tenant.repository.TenantMemberRepository;
 import io.brix.platform.tenant.repository.TenantPrincipalRepository;
@@ -77,6 +79,9 @@ class OutOfUseTest extends TenantDatabaseTest {
     private TenantInvitationRepository invitations;
 
     @Autowired
+    private TenantAuditLogRepository audits;
+
+    @Autowired
     private PlatformTransactionManager transactions;
 
     private TenantAccessCapabilityImpl lookups;
@@ -84,7 +89,8 @@ class OutOfUseTest extends TenantDatabaseTest {
     @BeforeEach
     void twoTenantsInUse() throws SQLException {
         lookups = new TenantAccessCapabilityImpl(
-            members, principals, tenants, invitations, new TransactionTemplateUnitOfWork(transactions));
+            members, principals, tenants, invitations, audits, new SnowflakeIdGenerator(7),
+            new TransactionTemplateUnitOfWork(transactions));
         DATABASE.execute("TRUNCATE sys_tenant CASCADE;" + tenantInUse(ACME) + tenantInUse(OTHER));
     }
 
@@ -115,6 +121,26 @@ class OutOfUseTest extends TenantDatabaseTest {
         }
         DATABASE.execute("UPDATE sys_tenant_member SET status = 'ACTIVE' WHERE id = 112");
         assertEquals("got in", entered(MEMBER, ACME));
+    }
+
+    /**
+     * Identity-auth BRX-IA-AUDIT-001, multi-tenant §10.1: who confirmed who they are, in the audit of the tenant that
+     * they are signed in to. A confirmation of somebody who gets in no more is none.
+     */
+    @Test
+    void whoConfirmsWhoTheyAreIsOnRecordInTheirTenantWhileTheyGetIn() throws SQLException {
+        assertEquals(lookups.findMembership(MEMBER, ACME), lookups.recordReverification(MEMBER, ACME));
+
+        String records = "SELECT string_agg(concat_ws(' ', tenant_id, actor_ref_id, action, resource_type, resource_id,"
+            + " success, context), ';') FROM biz_tenant_audit_log";
+        assertEquals("1 112 MEMBER_REVERIFIED TENANT_MEMBER 112 t", DATABASE.query(records));
+
+        DATABASE.execute("UPDATE sys_tenant_member SET status = 'DISABLED' WHERE id = 112;"
+            + " UPDATE sys_tenant SET status = 'DISABLED' WHERE id = 2");
+        assertEquals(Optional.empty(), lookups.recordReverification(MEMBER, ACME), "a member out of use");
+        assertEquals(Optional.empty(), lookups.recordReverification(MEMBER, OTHER), "a tenant out of use");
+        assertEquals(Optional.empty(), lookups.recordReverification(CUSTOMER, ACME), "nobody of the staff");
+        assertEquals("1 112 MEMBER_REVERIFIED TENANT_MEMBER 112 t", DATABASE.query(records));
     }
 
     @Test

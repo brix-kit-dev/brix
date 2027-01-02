@@ -436,9 +436,9 @@ public class IdentityProviderAutoConfiguration {
                                                       InvitationAcceptance invitations,
                                                       IdentityProviderProperties properties,
                                                       EncryptedStateStore store,
-                                                      LoginSessionRevocations revocations) {
+                                                      LoginSessionRevocations revocations, ConsoleBffs bffs) {
         return new HostedLoginController(identities, passwords, tenants, invitations, properties, store,
-                revocations, CLOCK);
+                revocations, bffs.tenant(), CLOCK);
     }
 
     @Bean

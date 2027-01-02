@@ -6,7 +6,7 @@
  * is a new one afterwards, which the console reads when this window is closed. Nothing is passed to it from here.
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useI18n, useSubmitGuard, useUI } from '@brix-sdk/runtime-sdk-react';
 import { HOSTED_LOGIN_NAMESPACE } from '../i18n/messages';
 import type { AskPasskey, PasskeyFailure } from '../passkey';
@@ -16,6 +16,7 @@ import {
   type PlatformLoginRepository,
 } from '../repositories/PlatformLoginRepository';
 import { Frame, primaryButtonStyle } from './Frame';
+import { VerifiedPage } from './VerifiedPage';
 
 /** Opens the console's session for the login that was just made, and ends at the page that closes the window. */
 const NEW_SESSION_URL = '/bff/platform/login?returnTo=/auth/platform/verified';
@@ -59,17 +60,6 @@ export function PlatformVerifyPage({ repository, askPasskey, navigate }: {
 }
 
 export function PlatformVerifiedPage() {
-  const { Typography } = useUI();
   const { t } = useI18n(HOSTED_LOGIN_NAMESPACE);
-  useEffect(() => {
-    // A browser closes only a window that a page has opened; for any other the text below says what to do.
-    window.close();
-  }, []);
-  return (
-    <Frame title={t('platform.verified.title')} consoleName={t('platform.console')}>
-      <div role="status">
-        <Typography variant="body2">{t('platform.verified.body')}</Typography>
-      </div>
-    </Frame>
-  );
+  return <VerifiedPage texts="platform.verified" consoleName={t('platform.console')} />;
 }

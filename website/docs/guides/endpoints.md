@@ -153,10 +153,11 @@ Each `policyRef` has one way to ask, and the host does not start with any other 
   `Idempotency-Key`. Whoever has no recent proof gets 401 `auth.step_up_required`, with the challenge of RFC 9470 in
   `WWW-Authenticate`: the `acr_values` and the `max_age` that would do. Nothing has been done. The log says
   `event=endpoint.step_up_required`, with the endpoint and the caller as `actor`.
-- The platform console asks for the passkey in a small window and sends the same call once more, with the same key. The
-  page stays as it is, and does nothing for this itself. A script that acts with a console session signs in again first.
-- The tenant console has no such window yet. Until it has one, no endpoint that its pages call should ask for a recent
-  proof: whoever is refused has to sign out first and then sign in, since the login that is open asks for nothing.
+- Each console asks in a small window, the platform's for the passkey and the tenant's for the password and a code, and
+  sends the same call once more, with the same key. The page stays as it is, and does nothing for this itself. A script
+  that acts with a console session signs in again first.
+- Of `platform-tenant`, every endpoint asks for it whose permission does more than read the profile, the members or the
+  audit of the tenant (multi-tenant §9.8.2). `PlatformTenantEndpointContractTest` fails for one that does not.
 
 Which endpoints of the platform declare it is a list of the super-admin blueprint (BRX-SA-AUTH-007).
 `PlatformAdminEndpointAuthorizationTest` has a copy of it, and a list of the platform administrators' other endpoints. It

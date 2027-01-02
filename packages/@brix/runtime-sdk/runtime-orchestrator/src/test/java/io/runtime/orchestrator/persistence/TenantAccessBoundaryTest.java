@@ -48,8 +48,9 @@ class TenantAccessBoundaryTest {
         boundary.findMembership(5L, 7L);
         boundary.findMembershipByContext(7L, "context-1");
         boundary.findPrincipalshipByContext(7L, "context-1");
+        boundary.recordReverification(5L, 7L);
 
-        assertEquals(Collections.nCopies(3, TenantScope.tenant(7L)), scopes);
+        assertEquals(Collections.nCopies(4, TenantScope.tenant(7L)), scopes);
         assertEquals(TenantScope.none(), TenantScopes.requested(), "the scope must not outlive the call");
     }
 

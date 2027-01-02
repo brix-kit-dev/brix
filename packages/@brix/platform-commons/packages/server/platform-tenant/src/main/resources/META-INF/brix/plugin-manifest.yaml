@@ -130,6 +130,8 @@ endpoints:
     # Whoever invites needs tenant:member:invite, and for an invitation that gives the role of an owner
     # tenant:owner:transfer, too. The tenant owner judges the second for the invitation in question (multi-tenant §5.5,
     # §9.8.2, BRX-TENANT-AUTHZ-007), so both are declared here; the handler refuses whoever holds the second alone.
+    # Every permission of this plugin but the three that only read makes its endpoint a sensitive operation: the caller
+    # has confirmed who they are within the last minutes (§9.8.2, identity-auth BRX-IA-MFA-004).
     - endpointId: platform-tenant.member-invitations.create.v1
       transport: http
       method: POST
@@ -142,6 +144,9 @@ endpoints:
       authentication:
         mode: required
         policyRef: tenant-actor
+        stepUp:
+          acr: brix:aal2
+          maxAgePolicyRef: staff-step-up
       authorization:
         permissions:
           - tenant:member:invite
@@ -168,6 +173,9 @@ endpoints:
       authentication:
         mode: required
         policyRef: tenant-actor
+        stepUp:
+          acr: brix:aal2
+          maxAgePolicyRef: staff-step-up
       authorization:
         permissions:
           - tenant:member:invite
@@ -195,6 +203,9 @@ endpoints:
       authentication:
         mode: required
         policyRef: tenant-actor
+        stepUp:
+          acr: brix:aal2
+          maxAgePolicyRef: staff-step-up
       authorization:
         permissions:
           - tenant:member:invite

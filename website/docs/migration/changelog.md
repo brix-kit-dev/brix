@@ -124,13 +124,28 @@ All notable changes to Brix Framework are documented here.
     `stepUp` for any other caller, stops the host at its start.
   - A passkey is as good as a password and a code. A renewed session or a change to another tenant is no new proof.
   - `brix.runtime-shell.endpoints.staff-step-up` sets another time than 15 minutes, 1 minute at least.
-  - No endpoint of the platform's own plugins asks for it yet, and none that a page of the staff console calls should:
-    that console cannot take the proof so far. Whoever is refused there has to sign out first and then sign in.
   - The record `EndpointPolicies.Limits` has one more component, `staffStepUp`. `Limits.defaults` is as before.
   - To do in a host with an authentication adapter of its own: give staff `getAcr()` and `getAuthTime()`, too. Such an
     endpoint refuses everybody otherwise.
   - `AuthenticationContext.TWO_FACTORS` is the level `brix:aal2`.
   - An earlier host refuses a manifest with `stepUp`: bring the hosts to this version first, then such a plugin.
+- **The staff of a tenant confirm who they are before they invite somebody, send an invitation again or take it back**
+  (root BRX-RS-SECURITY-015, multi-tenant §9.8.2, identity-auth BRX-IA-MFA-004). Whoever completed password and code more
+  than 15 minutes ago gives both once more in a small window at `/auth/verify`. The console then sends the same call again,
+  with the same key; the page and what was typed there stay.
+  - **A script or test that calls `POST /api/tenant/member-invitations`, `POST .../{invitationId}/resend` or
+    `DELETE .../{invitationId}` with a console session signs in again first** when its login is older. It gets 401
+    `auth.step_up_required` otherwise, and nothing has been done.
+  - The window asks whoever is signed in, and takes nobody else. Wrong passwords and codes count together with those of the
+    login. Somebody who has left the tenant meanwhile confirms nothing, and whoever goes to another tenant in another tab
+    meanwhile starts again in the console.
+  - The tenant's audit has `MEMBER_REVERIFIED` with the member for each confirmation. In the log of the host,
+    `identity.login.succeeded` and `identity.login.failed` now end with `purpose=login`, `invitation` or `confirmation`.
+  - `TenantAccessCapability` has `recordReverification(identityId, tenantId)`. To do in a host with an implementation of its
+    own: answer it. Without it the window says after the code that the service is not available; the staff then sign out and
+    in again, which is a recent proof as well.
+  - Hosts of the version before do not know the page of the window. While they run beside the new one, whoever gets to one
+    of them signs out and in again instead.
 - **A read-only view of the host's messages for platform operational modules** (root BRX-RS-HOST-025, runtime-shell
   3.8.0). A module that lists `runtime.message-view` under `privileges.allowlist` of its `platform-operational.yaml`
   gets `context.runtimeView().messages()`, a `RuntimeMessageView`. Without the privilege the call fails with

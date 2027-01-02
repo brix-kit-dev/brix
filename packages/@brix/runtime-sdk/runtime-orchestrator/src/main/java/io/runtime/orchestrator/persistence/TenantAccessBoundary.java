@@ -78,6 +78,7 @@ public final class TenantAccessBoundary {
             case "findPendingInvitation":
                 return TenantScope.policy(TenantAccessPolicy.FIRST_OWNER_INVITATION_RESOLUTION, null);
             case "findMembership":
+            case "recordReverification":
                 return arity == 2 ? tenant(args[1]) : TenantScope.none();
             case "findMembershipByContext":
             case "findPrincipalshipByContext":

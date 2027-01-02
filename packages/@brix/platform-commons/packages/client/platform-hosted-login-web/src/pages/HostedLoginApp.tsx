@@ -1,15 +1,15 @@
 /**
  * @file Hosted login pages
- * @description Identifier, password and TOTP steps of the staff login, the same steps for a
- * invitation link, the setup of an invitee's account, plus the result and error
- * pages; and the login of the platform's administrators, which shares nothing with the staff's but
+ * @description Identifier, password and TOTP steps of the staff login, the same steps for an
+ * invitation link and for somebody who confirms who they are before a sensitive operation (root
+ * BRX-RS-SECURITY-015), the setup of an invitee's account, plus the result and error pages; and the login of the platform's administrators, which shares nothing with the staff's but
  * the look. Credentials are only ever entered here (root BRX-RS-UI-018, identity-auth IA-2).
  */
 
 import { useEffect, useMemo, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { useI18n, useUI } from '@brix-sdk/runtime-sdk-react';
 import { HOSTED_LOGIN_NAMESPACE } from '../i18n/messages';
-import { useHostedLogin, type HostedLoginViewModel, type InvitationMode } from '../hooks/useHostedLogin';
+import { useHostedLogin, type HostedLoginViewModel, type LoginPurpose } from '../hooks/useHostedLogin';
 import type { HostedLoginRepository } from '../repositories/HostedLoginRepository';
 import type { HostedSetupRepository } from '../repositories/HostedSetupRepository';
 import { renderQrCode, type QrCodeRenderer } from '../qrCode';
@@ -17,6 +17,7 @@ import { hostedLoginTokens } from '../theme';
 import { Frame, primaryButtonStyle } from './Frame';
 import { HostedSetupFlow } from './HostedSetupFlow';
 import { PlatformPages, type PlatformServices } from './PlatformPages';
+import { VerifiedPage } from './VerifiedPage';
 
 export interface HostedLoginAppProps {
   readonly repository: HostedLoginRepository;
@@ -52,6 +53,7 @@ const INVITATION_ERRORS = new Set([
   'invitation_invalid', 'invitation_taken', 'invitation_quota', 'invitation_mismatch', 'invitation_not_eligible',
   'invitation_already_member', 'invitation_tenant_closed', 'too_many_attempts', 'reopen_link',
 ]);
+const NOT_CONFIRMED = new Set(['not_signed_in', 'session_changed', 'too_many_attempts']);
 /** Whoever reads these may be in the tenant already. */
 const SIGN_IN_INSTEAD = new Set(['invitation_invalid', 'invitation_already_member']);
 
@@ -80,22 +82,32 @@ function Page({
   }
   if (location.pathname.startsWith('/auth/invitation')) {
     return <LoginFlow repository={repository} navigate={navigate} origin={location.origin}
-      invitation={{ token: linkToken }} />;
+      purpose={{ kind: 'invitation', token: linkToken }} />;
+  }
+  if (location.pathname.startsWith('/auth/verified')) {
+    return <VerifiedPage texts="verified" />;
+  }
+  if (location.pathname.startsWith('/auth/verify')) {
+    return <LoginFlow repository={repository} navigate={navigate} origin={location.origin}
+      purpose={{ kind: 'confirmation' }} />;
   }
   return <LoginFlow repository={repository} navigate={navigate} origin={location.origin} />;
 }
 
-function LoginFlow({ repository, navigate, origin, invitation }: {
+function LoginFlow({ repository, navigate, origin, purpose }: {
   readonly repository: HostedLoginRepository;
   readonly navigate: (url: string) => void;
   readonly origin: string;
-  readonly invitation?: InvitationMode;
+  readonly purpose?: LoginPurpose;
 }) {
-  const model = useHostedLogin(repository, navigate, origin, invitation);
+  const model = useHostedLogin(repository, navigate, origin, purpose);
   const { Spin } = useUI();
   const { t } = useI18n(HOSTED_LOGIN_NAMESPACE);
   if (model.step === 'loading' || model.step === 'done') {
-    return <Frame title={invitation ? t(`${invitationTexts(model)}.title`) : undefined}><Spin /></Frame>;
+    return <Frame title={purpose ? t(`${purposeTexts(model)}.title`) : undefined}><Spin /></Frame>;
+  }
+  if (model.step === 'not-confirmed') {
+    return <NotConfirmedPage reason={NOT_CONFIRMED.has(model.error ?? '') ? model.error ?? '' : 'default'} />;
   }
   if (model.step === 'invitation-invalid') {
     return <InvitationErrorPage reason={INVITATION_ERRORS.has(model.error ?? '') ? model.error ?? '' : 'default'}
@@ -110,8 +122,11 @@ function LoginFlow({ repository, navigate, origin, invitation }: {
   return <CredentialStep model={model} />;
 }
 
-/** What the page says about the invitation. Until it is known whose it is, the words that fit everybody. */
-function invitationTexts({ invitation }: HostedLoginViewModel): string {
+/** What the page says these steps are for. Until it is known whose the invitation is, the words that fit everybody. */
+function purposeTexts({ confirming, invitation }: HostedLoginViewModel): string {
+  if (confirming) {
+    return 'verify';
+  }
   return invitation?.kind === 'FIRST_OWNER' ? 'invitation.firstOwner' : 'invitation.member';
 }
 
@@ -156,6 +171,9 @@ function CredentialStep({ model }: { readonly model: HostedLoginViewModel }) {
     totp: { type: 'text' as const, autoComplete: 'one-time-code', name: 'one-time-code', icon: 'security' },
   })[step], [step]);
   const toggleLabel = t(showPassword ? 'password.hide' : 'password.show');
+  const hasPurpose = model.confirming || model.invitation !== null;
+  // Nobody has entered an email to confirm who they are, and nobody signs in with the password alone.
+  const ownError = model.confirming && (model.error === 'invalid_credentials' || model.error === 'step_expired');
   useEffect(() => {
     // A password shown once starts hidden again at the next attempt.
     setShowPassword(false);
@@ -187,15 +205,19 @@ function CredentialStep({ model }: { readonly model: HostedLoginViewModel }) {
   };
 
   return (
-    <Frame title={model.invitation ? t(`${invitationTexts(model)}.title`) : undefined}
-      subtitle={model.invitation ? t(`${invitationTexts(model)}.subtitle`) : undefined}>
+    <Frame title={hasPurpose ? t(`${purposeTexts(model)}.title`) : undefined}
+      subtitle={hasPurpose ? t(`${purposeTexts(model)}.subtitle`) : undefined}>
       <Stack spacing={16}>
         {model.invitation ? <Typography variant="subtitle1">{model.invitation.tenantName}</Typography> : null}
         {model.identifier && step !== 'identify' ? (
           <Typography variant="body2" color="textSecondary">{model.identifier}</Typography>
         ) : null}
         {step === 'totp' ? <Typography variant="body2">{t('totp.hint')}</Typography> : null}
-        {model.error ? <Alert severity="error">{t(`error.${model.error}`, t('error.unavailable'))}</Alert> : null}
+        {model.error ? (
+          <Alert severity="error">
+            {t(`${ownError ? 'verify.' : ''}error.${model.error}`, t('error.unavailable'))}
+          </Alert>
+        ) : null}
         <div style={{ position: 'relative' }}>
           <Input
             key={step}
@@ -232,10 +254,10 @@ function CredentialStep({ model }: { readonly model: HostedLoginViewModel }) {
         </div>
         <Button variant="primary" fullWidth loading={model.submitting} disabled={!value.trim()}
           style={primaryButtonStyle} onClick={() => void submit()}>
-          {t(`${step}.submit`)}
+          {t(model.confirming && step === 'password' ? 'verify.password.submit' : `${step}.submit`)}
         </Button>
-        {/* An invitation is for the invited email only, so there is no other account to use. */}
-        {step !== 'identify' && !model.invitation ? (
+        {/* An invitation is for the invited email only, and a confirmation for whoever is signed in. */}
+        {step !== 'identify' && !hasPurpose ? (
           <Button variant="text" fullWidth disabled={model.submitting} onClick={() => void model.restart()}>
             {t('account.switch')}
           </Button>
@@ -248,18 +270,32 @@ function CredentialStep({ model }: { readonly model: HostedLoginViewModel }) {
 function ResultStep({ model }: { readonly model: HostedLoginViewModel }) {
   const { Stack, Typography, Button } = useUI();
   const { t } = useI18n(HOSTED_LOGIN_NAMESPACE);
+  const hasPurpose = model.confirming || model.invitation !== null;
   return (
-    <Frame title={model.invitation ? t(`${invitationTexts(model)}.title`) : undefined}>
+    <Frame title={hasPurpose ? t(`${purposeTexts(model)}.title`) : undefined}>
       <Stack spacing={16}>
         <Typography variant="h6">{t(`result.${model.step}.title`)}</Typography>
         {model.invitation ? <Typography variant="body2" color="textSecondary">{model.invitation.inviteeEmail}</Typography> : null}
         <Typography variant="body2">{t(`result.${model.step}.body`)}</Typography>
-        {model.invitation ? null : (
+        {hasPurpose ? null : (
           <Button variant="secondary" fullWidth disabled={model.submitting} onClick={() => void model.signOut()}>
             {t('account.switch')}
           </Button>
         )}
       </Stack>
+    </Frame>
+  );
+}
+
+/** Without a button: what is left to do is in the console, whose window this one lies over. */
+function NotConfirmedPage({ reason }: { readonly reason: string }) {
+  const { Typography } = useUI();
+  const { t } = useI18n(HOSTED_LOGIN_NAMESPACE);
+  return (
+    <Frame title={t('verify.title')}>
+      <div role="alert">
+        <Typography variant="body2">{t(`verify.refused.${reason}`)}</Typography>
+      </div>
     </Frame>
   );
 }

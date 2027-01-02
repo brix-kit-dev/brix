@@ -19,6 +19,7 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 
+import io.brix.platform.tenant.core.IdGenerator;
 import io.brix.platform.tenant.entity.Tenant;
 import io.brix.platform.tenant.entity.TenantMember;
 import io.brix.platform.tenant.entity.TenantPrincipal;
@@ -26,6 +27,7 @@ import io.brix.platform.tenant.enums.PrincipalStatus;
 import io.brix.platform.tenant.enums.PrincipalType;
 import io.brix.platform.tenant.enums.TenantMemberType;
 import io.brix.platform.tenant.enums.TenantStatus;
+import io.brix.platform.tenant.repository.TenantAuditLogRepository;
 import io.brix.platform.tenant.repository.TenantInvitationRepository;
 import io.brix.platform.tenant.repository.TenantMemberRepository;
 import io.brix.platform.tenant.repository.TenantPrincipalRepository;
@@ -46,7 +48,8 @@ class TenantAccessCapabilityImplTest {
     private final TenantRepository tenants = mock(TenantRepository.class);
     private final RecordingUnitOfWork unitOfWork = new RecordingUnitOfWork();
     private final TenantAccessCapabilityImpl capability = new TenantAccessCapabilityImpl(
-        members, principals, tenants, mock(TenantInvitationRepository.class), unitOfWork);
+        members, principals, tenants, mock(TenantInvitationRepository.class), mock(TenantAuditLogRepository.class),
+        mock(IdGenerator.class), unitOfWork);
 
     @Test
     void anActorContextResolvesOnlyInsideItsOwnTenant() {

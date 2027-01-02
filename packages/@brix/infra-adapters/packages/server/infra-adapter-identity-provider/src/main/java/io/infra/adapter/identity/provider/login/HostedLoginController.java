@@ -36,6 +36,8 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import io.infra.adapter.identity.provider.IdentityProviderProperties;
 import io.infra.adapter.identity.provider.authorization.ConsoleClient;
 import io.infra.adapter.identity.provider.authorization.HostedLoginAuthentication;
+import io.infra.adapter.identity.provider.bff.BffSession;
+import io.infra.adapter.identity.provider.bff.ConsoleBff;
 import io.infra.adapter.identity.provider.support.CallerSource;
 import io.infra.adapter.identity.provider.support.EncryptedStateStore;
 import io.infra.adapter.identity.provider.support.LoginCookie;
@@ -75,6 +77,12 @@ import io.runtime.sdk.capability.TenantAccessCapability.TenantMembershipRecord;
  * invitation, and the login completes in the tenant that has invited, so the invitee lands in the
  * console without signing in again.</p>
  *
+ * <p>Before a sensitive operation the console has whoever is signed in confirm who they are (root
+ * {@code BRX-RS-SECURITY-015}, identity-auth {@code BRX-IA-MFA-004}), in a window of its own and with the same steps,
+ * tries and limits. That ends in a new login of the same person in the same tenant. It has its own addresses and its own
+ * place in the login session, so that neither it nor a login or an invitation in another tab ever takes what was typed
+ * for the other.</p>
+ *
  * @since 3.2.0
  */
 @RestController
@@ -82,10 +90,13 @@ import io.runtime.sdk.capability.TenantAccessCapability.TenantMembershipRecord;
 public class HostedLoginController {
 
     static final String TRANSACTION = HostedLoginController.class.getName() + ".TRANSACTION";
+    static final String CONFIRMATION = HostedLoginController.class.getName() + ".CONFIRMATION";
     private static final Logger audit = LoggerFactory.getLogger("brix.identity.audit");
     private static final String AUTHORIZE_PATH = "/oauth2/authorize";
     /** Where a new login goes on: a session that the browser has may be in another tenant, or somebody else's. */
     private static final String NEW_CONSOLE_SESSION = ConsoleClient.TENANT.bffPath() + "/login";
+    /** Where the window goes on in which somebody has confirmed who they are, whatever login another tab has begun. */
+    private static final String CONFIRMED = NEW_CONSOLE_SESSION + "?returnTo=" + ConsoleClient.TENANT.verifiedPath();
     private static final String ACTIVE = "ACTIVE";
     private static final int MAX_IDENTIFIER_LENGTH = 254;
 
@@ -100,6 +111,8 @@ public class HostedLoginController {
     static final String STEP_INVITATION_INVALID = "invitation-invalid";
     static final String STEP_INVITATION_SETUP_REQUIRED = "invitation-setup-required";
     static final String INVITATION_NOT_ELIGIBLE = "invitation_not_eligible";
+    /** Nobody confirms anything here: whoever wants to has to go back to the console. */
+    static final String STEP_NOT_CONFIRMED = "not-confirmed";
     private static final String PENDING_SETUP = "PENDING_SETUP";
     private static final int MAX_TOKEN_LENGTH = 512;
     private static final Predicate<Boolean> WRONG = right -> !right;
@@ -117,6 +130,7 @@ public class HostedLoginController {
     private final SourceRateLimiter invitationLookups;
     private final SelectionTickets tickets;
     private final LoginSessionRevocations revocations;
+    private final ConsoleBff console;
     private final Clock clock;
     private final SecurityContextRepository contexts = new HttpSessionSecurityContextRepository();
     private final SecurityContextHolderStrategy contextHolder = SecurityContextHolder.getContextHolderStrategy();
@@ -125,7 +139,7 @@ public class HostedLoginController {
     public HostedLoginController(IdentityAccountCapability identities, PasswordCapability passwords,
                                  TenantAccessCapability tenants, InvitationAcceptance invitations,
                                  IdentityProviderProperties properties, EncryptedStateStore store,
-                                 LoginSessionRevocations revocations, Clock clock) {
+                                 LoginSessionRevocations revocations, ConsoleBff console, Clock clock) {
         this.identities = Objects.requireNonNull(identities, "identities must not be null");
         this.passwords = Objects.requireNonNull(passwords, "passwords must not be null");
         this.tenants = Objects.requireNonNull(tenants, "tenants must not be null");
@@ -143,6 +157,7 @@ public class HostedLoginController {
         this.invitationLookups = new SourceRateLimiter(20, properties.getLogin().requireThrottleWindow(), clock);
         this.tickets = new SelectionTickets(store, clock);
         this.revocations = Objects.requireNonNull(revocations, "revocations must not be null");
+        this.console = Objects.requireNonNull(console, "console must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
@@ -208,9 +223,9 @@ public class HostedLoginController {
             endTransaction(request);
             return ResponseEntity.ok(new LoginStep(STEP_INVITATION_SETUP_REQUIRED, null, null, null, null, summary));
         }
-        request.getSession().setAttribute(TRANSACTION, new LoginTransaction(identifier, identity.get().id(),
-                clock.instant(), STEP_PASSWORD,
-                new LoginTransaction.Invitation(token, invitation.tenantId(), invitation.tenantName(), invitation.kind())));
+        request.getSession().setAttribute(TRANSACTION, LoginTransaction.accepting(
+                new LoginTransaction.Invitation(token, invitation.tenantId(), invitation.tenantName(), invitation.kind()),
+                identifier, identity.get().id(), clock.instant()));
         audit.info("event=identity.invitation.opened identity={} tenant={}", identity.get().id(), invitation.tenantId());
         return ResponseEntity.ok(new LoginStep(STEP_PASSWORD, null, null, null, null, summary));
     }
@@ -223,6 +238,68 @@ public class HostedLoginController {
         return PENDING_SETUP.equals(identity.status())
                 || ACTIVE.equals(identity.status()) && (identity.passwordHash() == null
                         || identity.passwordHash().isBlank() || !identities.isTotpEnabled(identity.id()));
+    }
+
+    /**
+     * Whose confirmation it is: that of whoever is signed in to the staff console in this browser. Nobody says who that
+     * is, so nobody confirms it for somebody else. Nothing is kept yet; like a login it begins with the right password.
+     */
+    @PostMapping("/verify")
+    public ResponseEntity<LoginStep> verify(HttpServletRequest request) {
+        return confirming(request)
+                .map(tx -> ResponseEntity.ok(new LoginStep(STEP_PASSWORD, null, null, null, null, null,
+                        new ConfirmationSummary(tx.identifier(), tx.confirmation().contextId()))))
+                .orElseGet(() -> reply(HttpStatus.UNAUTHORIZED, STEP_NOT_CONFIRMED, "not_signed_in"));
+    }
+
+    /** The first factor of whoever confirms who they are, on a page that has asked whose confirmation it is. */
+    @PostMapping("/verify/password")
+    public ResponseEntity<LoginStep> verifyPassword(@RequestBody ConfirmationRequest body, HttpServletRequest request,
+                                                    HttpServletResponse response) {
+        Optional<LoginTransaction> tx = confirming(request);
+        if (tx.isEmpty()) {
+            return reply(HttpStatus.UNAUTHORIZED, STEP_NOT_CONFIRMED, "not_signed_in");
+        }
+        if (body == null || !tx.get().confirmation().contextId().equals(body.contextId())) {
+            return reply(HttpStatus.CONFLICT, STEP_NOT_CONFIRMED, "session_changed");
+        }
+        return password(tx.get(), body.password(), request, response);
+    }
+
+    /**
+     * The second factor of whoever confirms who they are, which ends the confirmation. It counts for the person and the
+     * tenant that it began with.
+     */
+    @PostMapping("/verify/totp")
+    public ResponseEntity<LoginStep> verifyTotp(@RequestBody TotpRequest body, HttpServletRequest request,
+                                                HttpServletResponse response) {
+        Optional<LoginTransaction> now = confirming(request);
+        if (now.isEmpty()) {
+            return reply(HttpStatus.UNAUTHORIZED, STEP_NOT_CONFIRMED, "not_signed_in");
+        }
+        Optional<LoginTransaction> found = kept(request, CONFIRMATION).filter(tx -> STEP_TOTP.equals(tx.step()));
+        if (found.isEmpty()) {
+            return reply(HttpStatus.CONFLICT, STEP_NOT_CONFIRMED, "step_expired");
+        }
+        LoginTransaction tx = found.get();
+        if (!tx.confirmation().equals(now.get().confirmation())) {
+            request.getSession().removeAttribute(CONFIRMATION);
+            return reply(HttpStatus.CONFLICT, STEP_NOT_CONFIRMED, "session_changed");
+        }
+        return totp(tx, body, request, response);
+    }
+
+    /** The confirmation of whoever is signed in to the staff console in this browser, before its first factor. */
+    private Optional<LoginTransaction> confirming(HttpServletRequest request) {
+        BffSession session = console.standing(request).orElse(null);
+        if (session == null) {
+            return Optional.empty();
+        }
+        return identities.findIdentityById(Long.valueOf(session.subject()))
+                .filter(identity -> ACTIVE.equals(identity.status()) && normalize(identity.email()) != null)
+                .map(identity -> LoginTransaction.confirming(
+                        new LoginTransaction.Confirmation(Long.valueOf(session.tenantId()), session.contextId()),
+                        normalize(identity.email()), identity.id(), clock.instant()));
     }
 
     /** Takes any identifier for now: whether there is such an account only shows with the password. */
@@ -245,17 +322,20 @@ public class HostedLoginController {
         if (found.isEmpty()) {
             return reply(HttpStatus.CONFLICT, currentStep(request), "step_expired");
         }
-        LoginTransaction tx = found.get();
+        return password(found.get(), body == null ? null : body.password(), request, response);
+    }
+
+    private ResponseEntity<LoginStep> password(LoginTransaction tx, String password, HttpServletRequest request,
+                                               HttpServletResponse response) {
         Optional<SourceRateLimiter.Place> place = failures.take(throttleKey(tx, request));
         if (place.isEmpty()) {
             return reply(HttpStatus.TOO_MANY_REQUESTS, STEP_PASSWORD, "too_many_attempts");
         }
-        String password = body == null ? null : body.password();
-        Attempt attempt = place.get().judge(() -> attempt(tx.identifier(), password), tried -> !tried.right());
+        Attempt attempt = place.get().judge(() -> attempt(tx, password), tried -> !tried.right());
         IdentityRecord identity = attempt.identity();
         if (!attempt.right()) {
-            audit.info("event=identity.login.failed step=password identity={} source={}",
-                    identity == null ? null : identity.id(), request.getRemoteAddr());
+            audit.info("event=identity.login.failed step=password identity={} source={} purpose={}",
+                    identity == null ? null : identity.id(), request.getRemoteAddr(), tx.purpose());
             return reply(HttpStatus.UNAUTHORIZED, STEP_PASSWORD, "invalid_credentials");
         }
         String identityKey = String.valueOf(identity.id());
@@ -274,9 +354,10 @@ public class HostedLoginController {
         } else {
             step = STEP_TOTP;
         }
-        LoginCookie.IDENTIFIER.clear(response);
-        request.getSession().setAttribute(TRANSACTION,
-                new LoginTransaction(tx.identifier(), identity.id(), tx.startedAt(), step, tx.invitation()));
+        if (!tx.confirms()) {
+            LoginCookie.IDENTIFIER.clear(response);
+        }
+        request.getSession().setAttribute(placeOf(tx), tx.knownAs(identity.id(), step));
         return reply(HttpStatus.OK, step, null);
     }
 
@@ -287,7 +368,11 @@ public class HostedLoginController {
         if (found.isEmpty()) {
             return reply(HttpStatus.CONFLICT, currentStep(request), "step_expired");
         }
-        LoginTransaction tx = found.get();
+        return totp(found.get(), body, request, response);
+    }
+
+    private ResponseEntity<LoginStep> totp(LoginTransaction tx, TotpRequest body, HttpServletRequest request,
+                                           HttpServletResponse response) {
         String throttleKey = throttleKey(tx, request);
         String identityKey = String.valueOf(tx.identityId());
         Optional<SourceRateLimiter.Place> place = failures.take(throttleKey);
@@ -300,8 +385,8 @@ public class HostedLoginController {
         boolean right = place.get().judge(() -> ofIdentity.get().judge(
                 () -> code != null && identities.verifyTotp(tx.identityId(), code), WRONG), WRONG);
         if (!right) {
-            audit.info("event=identity.login.failed step=totp identity={} source={}",
-                    tx.identityId(), request.getRemoteAddr());
+            audit.info("event=identity.login.failed step=totp identity={} source={} purpose={}",
+                    tx.identityId(), request.getRemoteAddr(), tx.purpose());
             if (codeFailures.isExhausted(identityKey)) {
                 // Somebody who knows the password guesses codes; until M2 tells the person, the operator sees it here.
                 audit.warn("event=identity.login.codes_exhausted identity={} source={}",
@@ -313,12 +398,16 @@ public class HostedLoginController {
         IdentityRecord identity = identities.findIdentityById(tx.identityId())
                 .filter(record -> ACTIVE.equals(record.status())).orElse(null);
         if (identity == null) {
-            request.getSession().removeAttribute(TRANSACTION);
-            return reply(HttpStatus.UNAUTHORIZED, STEP_IDENTIFY, "invalid_credentials");
+            request.getSession().removeAttribute(placeOf(tx));
+            return tx.confirms() ? reply(HttpStatus.UNAUTHORIZED, STEP_NOT_CONFIRMED, "not_signed_in")
+                    : reply(HttpStatus.UNAUTHORIZED, STEP_IDENTIFY, "invalid_credentials");
         }
         tx.authenticated(clock.instant(), Secrets.randomToken(16));
         if (tx.invitation() != null) {
             return acceptInvitation(tx, identity, request, response);
+        }
+        if (tx.confirms()) {
+            return confirmed(tx, identity, request, response);
         }
         List<TenantMembershipRecord> memberships = activeMemberships(identity.id(), request);
         if (memberships.size() == 1) {
@@ -374,16 +463,32 @@ public class HostedLoginController {
         HostedLoginAuthentication authentication = new HostedLoginAuthentication(identity.id(),
                 identity.username(), identity.email(), AuthenticationContext.TWO_FACTORS, List.of("pwd", "otp"),
                 tx.authTime(), tx.sid(), HostedLoginAuthentication.CONTEXT_ACTOR, membership.contextId(), membership.tenantId());
-        request.getSession().removeAttribute(TRANSACTION);
+        request.getSession().removeAttribute(placeOf(tx));
         // A new session ID for the authenticated session prevents session fixation.
         request.changeSessionId();
         SecurityContext context = contextHolder.createEmptyContext();
         context.setAuthentication(authentication);
         contextHolder.setContext(context);
         contexts.saveContext(context, request, response);
-        audit.info("event=identity.login.succeeded identity={} tenant={} acr={} source={}",
-                identity.id(), membership.tenantId(), authentication.getAcr(), request.getRemoteAddr());
-        return new LoginStep(STEP_DONE, null, continueUrl(request, response, NEW_CONSOLE_SESSION), null, null);
+        audit.info("event=identity.login.succeeded identity={} tenant={} acr={} source={} purpose={}",
+                identity.id(), membership.tenantId(), authentication.getAcr(), request.getRemoteAddr(), tx.purpose());
+        String next = tx.confirms() ? issuer + CONFIRMED : continueUrl(request, response, NEW_CONSOLE_SESSION);
+        return new LoginStep(STEP_DONE, null, next, null, null);
+    }
+
+    /**
+     * Completes the login of somebody who has confirmed who they are in the tenant that they are signed in to, once it
+     * is on record there (identity-auth {@code BRX-IA-AUDIT-001}).
+     */
+    private ResponseEntity<LoginStep> confirmed(LoginTransaction tx, IdentityRecord identity, HttpServletRequest request,
+                                                HttpServletResponse response) {
+        Optional<TenantMembershipRecord> membership =
+                tenants.recordReverification(identity.id(), tx.confirmation().tenantId());
+        if (membership.isEmpty()) {
+            request.getSession().removeAttribute(CONFIRMATION);
+            return reply(HttpStatus.UNAUTHORIZED, STEP_NOT_CONFIRMED, "not_signed_in");
+        }
+        return ResponseEntity.ok(complete(tx, identity, membership.get(), request, response));
     }
 
     /**
@@ -452,9 +557,13 @@ public class HostedLoginController {
         return new LoginStep(STEP_IDENTIFY, null, null, null, null);
     }
 
-    /** The identity with that identifier, if there is one, and whether that is its password and it may sign in. */
-    private Attempt attempt(String identifier, String password) {
-        IdentityRecord identity = identities.findIdentityByEmail(identifier).orElse(null);
+    /**
+     * The identity that the login is for, if there is one, and whether that is its password and it may sign in. Who
+     * confirms who they are is known already, also when their email has gone to somebody else meanwhile.
+     */
+    private Attempt attempt(LoginTransaction tx, String password) {
+        IdentityRecord identity = (tx.confirms() ? identities.findIdentityById(tx.identityId())
+                : identities.findIdentityByEmail(tx.identifier())).orElse(null);
         return new Attempt(identity, passwordMatches(identity, password) && ACTIVE.equals(identity.status()));
     }
 
@@ -481,15 +590,26 @@ public class HostedLoginController {
 
     /** The login that this request belongs to: the session's or, before the password, the one its browser keeps. */
     private Optional<LoginTransaction> transaction(HttpServletRequest request) {
+        return kept(request, TRANSACTION).or(() -> LoginCookie.IDENTIFIER.read(request)
+                .map(HostedLoginController::normalize)
+                .map(identifier -> new LoginTransaction(identifier, null, clock.instant(), STEP_PASSWORD)));
+    }
+
+    /** What the login session keeps at that place, as long as its time is not over. */
+    private Optional<LoginTransaction> kept(HttpServletRequest request, String place) {
         HttpSession session = request.getSession(false);
-        if (session != null && session.getAttribute(TRANSACTION) instanceof LoginTransaction tx) {
+        if (session != null && session.getAttribute(place) instanceof LoginTransaction tx) {
             if (!tx.startedAt().plus(properties.getLogin().getTransactionTimeout()).isBefore(clock.instant())) {
                 return Optional.of(tx);
             }
-            session.removeAttribute(TRANSACTION);
+            session.removeAttribute(place);
         }
-        return LoginCookie.IDENTIFIER.read(request).map(HostedLoginController::normalize)
-                .map(identifier -> new LoginTransaction(identifier, null, clock.instant(), STEP_PASSWORD));
+        return Optional.empty();
+    }
+
+    /** Where the login session keeps it. */
+    private static String placeOf(LoginTransaction tx) {
+        return tx.confirms() ? CONFIRMATION : TRANSACTION;
     }
 
     private static void endTransaction(HttpServletRequest request) {
@@ -550,15 +670,30 @@ public class HostedLoginController {
     /** One step of the hosted login as seen by the page. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record LoginStep(String step, String csrfToken, String continueUrl, String error,
-                            List<ContextOption> options, InvitationSummary invitation) {
+                            List<ContextOption> options, InvitationSummary invitation,
+                            ConfirmationSummary confirmation) {
 
         public LoginStep(String step, String csrfToken, String continueUrl, String error, List<ContextOption> options) {
             this(step, csrfToken, continueUrl, error, options, null);
+        }
+
+        public LoginStep(String step, String csrfToken, String continueUrl, String error, List<ContextOption> options,
+                         InvitationSummary invitation) {
+            this(step, csrfToken, continueUrl, error, options, invitation, null);
         }
     }
 
     /** The invitation a login accepts, as the page shows it: no token, no tenant ID. */
     public record InvitationSummary(String tenantName, String inviteeEmail, InvitationKind kind) {
+    }
+
+    /**
+     * Whose confirmation it is, as the page shows it.
+     *
+     * @param contextId their membership in the tenant that they are in, which the console's session has as well; the page
+     *     sends it with the password, and by then somebody else may be signed in, or the same person to another tenant
+     */
+    public record ConfirmationSummary(String account, String contextId) {
     }
 
     public record InvitationRequest(String token) {
@@ -590,6 +725,13 @@ public class HostedLoginController {
         @Override
         public String toString() {
             return "PasswordRequest[password=<redacted>]";
+        }
+    }
+
+    public record ConfirmationRequest(String contextId, String password) {
+        @Override
+        public String toString() {
+            return "ConfirmationRequest[password=<redacted>]";
         }
     }
 

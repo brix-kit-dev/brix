@@ -197,8 +197,12 @@ public final class ConsoleBff {
 
     /** Whose session of the console the browser has, as an identity ID; nobody's when it or its login is over. */
     public Optional<Long> signedInAs(HttpServletRequest request) {
-        return stored(request).filter(session -> !revocations.isRevoked(session.sid()) && loginStands.test(session))
-                .map(session -> Long.valueOf(session.subject()));
+        return standing(request).map(session -> Long.valueOf(session.subject()));
+    }
+
+    /** The session of the console that the browser has; none when it or its login is over. */
+    public Optional<BffSession> standing(HttpServletRequest request) {
+        return stored(request).filter(session -> !revocations.isRevoked(session.sid()) && loginStands.test(session));
     }
 
     /** The browser's session as it is stored. */

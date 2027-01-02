@@ -12,6 +12,7 @@ import static io.brix.platform.tenant.endpoint.TestEndpointCalls.bodyOf;
 import static io.brix.platform.tenant.endpoint.TestEndpointCalls.declared;
 import static io.brix.platform.tenant.endpoint.TestEndpointCalls.headers;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -27,6 +28,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeMap;
 
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
@@ -103,6 +106,27 @@ class PlatformTenantEndpointContractTest {
             assertTrue(acceptance.replaysResults());
         }
         assertEquals(Optional.empty(), ReplayableAnswers.fieldNotKept(SCHEMAS + "first-owner-acceptance/1.0.0", classes));
+    }
+
+    /** Multi-tenant §9.8.2: what is no mere reading of the tenant, its members or its audit is a sensitive operation. */
+    @Test
+    void whatChangesATenantAsksItsStaffForARecentProof() throws IOException {
+        Set<String> reading = Set.of(TENANT_PROFILE_READ, "tenant:member:read", "tenant:audit:read");
+        Map<String, Map<?, ?>> asked = new TreeMap<>();
+        try (InputStream manifest = getClass().getClassLoader().getResourceAsStream("META-INF/brix/plugin-manifest.yaml")) {
+            for (PluginManifest.Route route : new PluginManifestLoader().load(manifest).endpointDeclarations()) {
+                Object permissions = route.getAuthorization().get("permissions");
+                if (permissions instanceof List<?> codes && !reading.containsAll(codes)) {
+                    asked.put(route.getEndpointId(), (Map<?, ?>) route.getAuthentication().get("stepUp"));
+                } else {
+                    assertNull(route.getAuthentication().get("stepUp"), route.getEndpointId());
+                }
+            }
+        }
+        assertEquals(Set.of("platform-tenant.member-invitations.create.v1", "platform-tenant.member-invitations.resend.v1",
+            "platform-tenant.member-invitations.revoke.v1"), asked.keySet());
+        asked.forEach((endpoint, proof) ->
+            assertEquals(Map.of("acr", "brix:aal2", "maxAgePolicyRef", "staff-step-up"), proof, endpoint));
     }
 
     @Test

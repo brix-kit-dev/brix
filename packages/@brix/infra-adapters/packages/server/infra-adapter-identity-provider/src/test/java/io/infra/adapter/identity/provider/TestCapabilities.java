@@ -72,6 +72,7 @@ class TestCapabilities {
     static final long OTHER_TENANT_ID = 43L;
     static final String MULTI_CONTEXT_A = context("ctx-multi-a");
     static final String MULTI_CONTEXT_B = context("ctx-multi-b");
+    static final String OWNER_CONTEXT = context("ctx-owner-elsewhere");
     /** Another person's Actor context, never reachable by the staff above. */
     static final String FOREIGN_CONTEXT = context("ctx-foreign");
     /** An active identity without tenants that accepts the invitation of tenant 45. */
@@ -497,10 +498,13 @@ class TestCapabilities {
         /** The trace that the log context had whenever a setup was opened, or an operator asked for a link. */
         final List<String> setupTraces = new CopyOnWriteArrayList<>();
 
+        /** Whose email {@link #STAFF_EMAIL} is by now. */
+        volatile long staffEmailOf = STAFF_ID;
+
         @Override
         public Optional<IdentityRecord> findIdentityByEmail(String email) {
             if (STAFF_EMAIL.equals(email)) {
-                return findIdentityById(STAFF_ID);
+                return findIdentityById(staffEmailOf);
             }
             if (OWNER_EMAIL.equals(email)) {
                 return findIdentityById(OWNER_ID);
@@ -838,10 +842,14 @@ class TestCapabilities {
         volatile boolean unavailable;
         /** Set by the tenant Owner's acceptance entry (the test API probe) once it accepted. */
         volatile boolean invitationAccepted;
+        /** Whether the one whom tenant 45 invites is a member of tenant 42 already. */
+        volatile boolean ownerElsewhere;
         /** What the invitation of tenant 45 is for. */
         volatile InvitationKind invitationKind = InvitationKind.FIRST_OWNER;
         /** Where each discovery said it comes from. */
         final List<DiscoveryContext> discoveries = new CopyOnWriteArrayList<>();
+        /** The member and the tenant of each confirmation that is on record. */
+        final List<String> reverified = new CopyOnWriteArrayList<>();
 
         TenantMembershipRecord membership() {
             return new TenantMembershipRecord(7L, TENANT_ID, "clinic", "Clinic", STAFF_ID, "MEMBER", "ACTIVE",
@@ -859,6 +867,10 @@ class TestCapabilities {
                             FOREIGN_CONTEXT, 1L)));
             if (active) {
                 records.add(membership());
+            }
+            if (ownerElsewhere) {
+                records.add(new TenantMembershipRecord(20L, TENANT_ID, "clinic", "Clinic", OWNER_ID, "MEMBER", "ACTIVE",
+                        joined, OWNER_CONTEXT, 1L));
             }
             if (invitationAccepted) {
                 records.add(new TenantMembershipRecord(11L, NEW_TENANT_ID, "new-clinic", "New Clinic", OWNER_ID,
@@ -897,6 +909,14 @@ class TestCapabilities {
         public Optional<TenantMembershipRecord> findMembership(Long identityId, Long tenantId) {
             return all().stream()
                     .filter(m -> m.identityId().equals(identityId) && m.tenantId().equals(tenantId)).findFirst();
+        }
+
+        @Override
+        public Optional<TenantMembershipRecord> recordReverification(Long identityId, Long tenantId) {
+            answer();
+            Optional<TenantMembershipRecord> member = findMembership(identityId, tenantId);
+            member.ifPresent(found -> reverified.add(found.memberId() + " in " + tenantId));
+            return member;
         }
 
         @Override

@@ -80,6 +80,22 @@ public interface TenantAccessCapability {
     Optional<TenantMembershipRecord> findMembership(Long identityId, Long tenantId);
 
     /**
+     * Puts on record, in the audit of a tenant, that one of its staff has confirmed who they are before a sensitive
+     * operation (identity-auth {@code BRX-IA-MFA-004}, {@code BRX-IA-AUDIT-001}; multi-tenant §10.1). The identity
+     * protocol surface calls it when the proof is complete, and a confirmation that is not on record does not count: an
+     * implementation without this method has nobody confirm anything.
+     *
+     * @param identityId who has confirmed it
+     * @param tenantId the tenant that they are signed in to
+     * @return their membership; none, and nothing on record, when they do not get into that tenant any more
+     * @since 3.4.0
+     */
+    @Since("3.4.0")
+    default Optional<TenantMembershipRecord> recordReverification(Long identityId, Long tenantId) {
+        throw new UnsupportedOperationException("This tenant owner keeps no record of a confirmation");
+    }
+
+    /**
      * Resolves an Actor context inside its tenant: the token's {@code tid}, or the tenant the
      * login transaction offered with the context.
      *

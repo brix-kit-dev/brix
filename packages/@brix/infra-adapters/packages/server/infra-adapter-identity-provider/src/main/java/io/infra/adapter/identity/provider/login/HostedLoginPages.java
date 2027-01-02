@@ -53,6 +53,7 @@ public class HostedLoginPages {
      * and neither login leads to the other ({@code BRX-IA-FLOW-005}).
      */
     @GetMapping({"/auth", "/auth/login", "/auth/error", "/auth/signed-out", "/auth/setup", "/auth/invitation",
+            "/auth/verify", "/auth/verified",
             "/auth/platform/login", "/auth/platform/account", "/auth/platform/recovery", "/auth/platform/setup",
             "/auth/platform/error", "/auth/platform/signed-out", "/auth/platform/verify", "/auth/platform/verified"})
     public ResponseEntity<String> page() throws IOException {

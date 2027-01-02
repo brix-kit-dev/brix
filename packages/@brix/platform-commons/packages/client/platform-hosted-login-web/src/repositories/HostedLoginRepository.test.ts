@@ -34,6 +34,28 @@ describe('createHostedLoginRepository', () => {
     }
   });
 
+  it('reads whose confirmation it is', async () => {
+    const confirmation = { account: 'staff@example.test', contextId: 'a context' };
+    const fetchFn = vi.fn(async () => json({ step: 'password', confirmation }));
+
+    expect(await createHostedLoginRepository(fetchFn).confirm())
+      .toMatchObject({ step: 'password', confirmation });
+    expect(fetchFn).toHaveBeenCalledWith('/auth/api/verify', expect.objectContaining({ method: 'POST' }));
+  });
+
+  it('sends what somebody confirms with to the confirmation, never to the login', async () => {
+    const fetchFn = vi.fn(async () => json({ step: 'totp' }));
+    const repository = createHostedLoginRepository(fetchFn);
+
+    await repository.confirmPassword('a context', 'a password');
+    await repository.confirmTotp('123456');
+
+    expect(fetchFn.mock.calls.map(([path, init]: any[]) => [path, init.body])).toEqual([
+      ['/auth/api/verify/password', '{"contextId":"a context","password":"a password"}'],
+      ['/auth/api/verify/totp', '{"code":"123456"}'],
+    ]);
+  });
+
   it('reports throttling and rejected requests without a step', async () => {
     const throttled = createHostedLoginRepository(vi.fn(async () => json({ error: 'too_many_requests' }, 429)));
     const rejected = createHostedLoginRepository(vi.fn(async () => new Response('Forbidden', { status: 403 })));
