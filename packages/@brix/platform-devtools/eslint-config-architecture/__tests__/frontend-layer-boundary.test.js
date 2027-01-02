@@ -59,25 +59,6 @@ ruleTester.run('frontend-layer-boundary', rule, {
         }
       `,
     },
-    // A mobile repository takes HttpCapability from the mobile contract (19a).
-    {
-      filename: '/repo/app-booking/booking-ui-mobile/src/repositories/BookingRepository.ts',
-      code: `
-        import { HttpCapability } from '@brix-sdk/runtime-sdk-api-mobile';
-        export function createMobileBookingRepository(http) {
-          return { list: () => http.get('/v1/bookings') };
-        }
-      `,
-    },
-    {
-      filename: '/repo/app-booking/booking-ui-mobile/src/repositories/BookingRepository.ts',
-      code: `
-        import { HttpCapability } from '@brix-sdk/runtime-sdk-api-mobile/types';
-        export function createMobileBookingRepository(http) {
-          return { detail: (id) => http.get('/v1/bookings/' + id) };
-        }
-      `,
-    },
     {
       filename: '/repo/enterprise-host/host-shell-standalone-web/src/bootstrap.tsx',
       code: `
@@ -154,7 +135,7 @@ ruleTester.run('frontend-layer-boundary', rule, {
     {
       filename: '/repo/app-booking/booking-ui-mobile/src/repositories/BookingRepository.ts',
       code: `
-        import { HttpCapability } from '@brix-sdk/runtime-sdk-api-mobile-extras';
+        import { HttpCapability } from '@brix-sdk/runtime-sdk-api-web-extras';
         export function createMobileBookingRepository(http) {
           return { list: () => http.get('/v1/bookings') };
         }

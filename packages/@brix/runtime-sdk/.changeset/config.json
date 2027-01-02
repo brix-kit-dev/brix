@@ -11,7 +11,6 @@
   "linked": [
     [
       "@brix/runtime-sdk-api-web",
-      "@brix/runtime-sdk-api-mobile",
       "@brix/runtime-sdk-react",
       "@brix/runtime-orchestrator-web"
     ]

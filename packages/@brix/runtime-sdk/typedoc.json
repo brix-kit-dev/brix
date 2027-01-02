@@ -2,7 +2,6 @@
   "$schema": "https://typedoc.org/schema.json",
   "entryPoints": [
     "runtime-sdk-api-web/src/index.ts",
-    "runtime-sdk-api-mobile/src/index.ts",
     "runtime-sdk-react/src/index.ts",
     "runtime-orchestrator-web/src/index.ts"
   ],

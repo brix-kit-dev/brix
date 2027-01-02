@@ -33,7 +33,7 @@ const refused = [
   `import { createHttpCapability } from '@brix-sdk/infra-adapter-http-web';`,
   `import { muiTheme } from '@brix-sdk/infra-adapter-ui-mui/theme';`,
   `export { createMuiUIAdapter } from '@brix-sdk/infra-adapter-ui-mui';`,
-  `import '@brix-sdk/infra-adapter-storage-mobile';`,
+  `import '@brix-sdk/infra-adapter-http-web';`,
 ];
 
 describe('Red Line 1', () => {

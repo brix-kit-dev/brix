@@ -662,7 +662,6 @@ const baseRules = [
     name: 'brix/architecture-guard/contract-layer-purity',
     files: [
       '**/runtime-sdk-api-web/src/types/**/*.{ts,tsx,js,jsx}',
-      '**/runtime-sdk-api-mobile/src/types/**/*.{ts,tsx,js,jsx}',
     ],
     rules: {
       'no-restricted-syntax': [

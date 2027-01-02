@@ -116,7 +116,7 @@ public interface EventBusCapability {
 
 **What it is:** Shared runtime dependencies for frontend
 **Examples:** React, React Router, State management
-**Packages:** `@brix/shared-runtime-web`, `@brix/shared-runtime-mobile`
+**Packages:** `@brix/shared-runtime-web`
 
 :::info Constraint #8
 > All frontend runtime dependencies (React, Router, State) must come from `@brix/shared-runtime-web`.

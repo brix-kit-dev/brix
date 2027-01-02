@@ -36,7 +36,7 @@ Brix implements the **Runtime Shell Architecture** (v1.0.0), enabling you to bui
 | **Module Federation** | First-class micro-frontend support with shared runtime |
 | **Ultra-Thin Host** | Pure configuration-driven assembly, zero business logic |
 | **Event-Driven** | Loose coupling through governed event bus |
-| **Multi-Platform** | Web, Mobile (React Native), and Backend (Java/Spring) |
+| **Multi-Platform** | Web and Backend (Java/Spring) |
 
 ## Architecture
 

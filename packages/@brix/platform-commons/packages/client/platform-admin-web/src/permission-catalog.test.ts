@@ -113,7 +113,7 @@ describe('the statuses of a tenant', () => {
     expect(PLATFORM_TENANT_STATUS).toEqual(Object.fromEntries(statuses.map(name => [name, name])));
   });
 
-  it.each(['runtime-sdk-api-web', 'runtime-sdk-api-mobile'])('have the same names in %s', sdk => {
+  it.each(['runtime-sdk-api-web'])('have the same names in %s', sdk => {
     const source = readFileSync(join(sdkDir, sdk, 'src', 'types', 'tenant.ts'), 'utf8');
     const type = /export type TenantStatus =([^;]*);/.exec(source)?.[1] ?? '';
     expect([...type.matchAll(/'([A-Z_]+)'/g)].map(match => match[1])).toEqual(statuses);

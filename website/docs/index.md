@@ -50,7 +50,7 @@ Brix implements the **Runtime Shell Architecture** (v3.0.7), a design pattern th
 
 ### Development Guides
 - [Plugin Development](./guides/plugin-development) - Complete plugin tutorial
-- [Frontend Development](./guides/frontend-development) - Web and Mobile UI
+- [Frontend Development](./guides/frontend-development) - Web UI
 - [Backend Development](./guides/backend-development) - Java/Spring services
 - [Architecture Guard](./guides/architecture-guard) - Enforce design constraints
 

@@ -58,10 +58,9 @@ function isGeneratedClientPath(value) {
   return /(^|\/|\.\.\/)(generated|__generated__|clients?)(\/|$)/.test(value);
 }
 
-// The Layer 2A contracts that declare HttpCapability: the web one and the mobile one (standard-link queue item 19, 19a).
+// The Layer 2A contracts that declare HttpCapability. A contract for an app is added here when there is one.
 const RUNTIME_API_PACKAGES = [
   '@brix-sdk/runtime-sdk-api-web',
-  '@brix-sdk/runtime-sdk-api-mobile',
 ];
 
 function isRuntimeApiImport(value) {

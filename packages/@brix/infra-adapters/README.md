@@ -45,16 +45,9 @@ packages/
 │   ├── infra-adapter-otel/
 │   ├── infra-adapter-outbox/
 │   └── infra-adapter-redis/
-├── web/
-│   ├── infra-adapter-http-web/
-│   └── infra-adapter-ui-mui/
-└── mobile/
-    ├── infra-adapter-biometric-mobile/
-    ├── infra-adapter-device-mobile/
-    ├── infra-adapter-module-mobile/
-    ├── infra-adapter-navigation-mobile/
-    ├── infra-adapter-push-mobile/
-    └── infra-adapter-storage-mobile/
+└── web/
+    ├── infra-adapter-http-web/
+    └── infra-adapter-ui-mui/
 ```
 
 ## Representative Capabilities
@@ -66,7 +59,6 @@ packages/
 | Data access | relational data access, object storage, identifier generation |
 | Observability | tracing, metrics, and logging integration |
 | Frontend runtime integration | HTTP, UI components |
-| Mobile integration | device APIs, navigation, storage, push, and biometric support |
 
 ---
 

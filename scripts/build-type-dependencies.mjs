@@ -13,7 +13,6 @@ import { relative, resolve } from 'node:path';
 
 const TYPE_DEPENDENCIES = [
   '@brix-sdk/runtime-sdk-api-web',
-  '@brix-sdk/runtime-sdk-api-mobile',
   '@brix-sdk/runtime-sdk-react',
   '@brix-sdk/shared-runtime-web',
   '@brix-sdk/platform-auth-web',
@@ -23,7 +22,7 @@ const TYPE_DEPENDENCIES = [
   '@brix-sdk/platform-design-tokens',
   '@brix-sdk/infra-adapter-ui-mui',
   '@brix-sdk/platform-i18n-web',
-  // brix-enterprise's: identity-ui-mobile imports platform-tenant-web, the standalone web runtime profile imports
+  // brix-enterprise's: the standalone web host imports platform-tenant-web, its runtime profile imports
   // platform-navigation-web and infra-adapter-http-web (19h).
   '@brix-sdk/platform-tenant-web',
   '@brix-sdk/platform-navigation-web',

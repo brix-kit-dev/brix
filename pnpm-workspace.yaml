@@ -14,7 +14,6 @@ packages:
   # Runtime SDK - Capability contracts and orchestration engine
   - 'packages/@brix/runtime-sdk'                          # Root package
   - 'packages/@brix/runtime-sdk/runtime-sdk-api-web'      # Web API contracts
-  - 'packages/@brix/runtime-sdk/runtime-sdk-api-mobile'   # Mobile API contracts  
   - 'packages/@brix/runtime-sdk/runtime-sdk-react'        # React bindings
   - 'packages/@brix/runtime-sdk/runtime-orchestrator-web' # Web orchestrator
   
@@ -22,12 +21,6 @@ packages:
   - 'packages/@brix/infra-adapters'                                       # Root package
   - 'packages/@brix/infra-adapters/packages/web/infra-adapter-http-web'   # HTTP runtime
   - 'packages/@brix/infra-adapters/packages/web/infra-adapter-ui-mui'     # MUI adapter
-  - 'packages/@brix/infra-adapters/packages/mobile/infra-adapter-module-mobile'     # RN module
-  - 'packages/@brix/infra-adapters/packages/mobile/infra-adapter-navigation-mobile' # RN navigation
-  - 'packages/@brix/infra-adapters/packages/mobile/infra-adapter-storage-mobile'    # RN storage
-  - 'packages/@brix/infra-adapters/packages/mobile/infra-adapter-device-mobile'     # RN device
-  - 'packages/@brix/infra-adapters/packages/mobile/infra-adapter-biometric-mobile'  # RN biometric
-  - 'packages/@brix/infra-adapters/packages/mobile/infra-adapter-push-mobile'       # RN push
   
   # Platform Commons - Platform-level shared capabilities
   - 'packages/@brix/platform-commons'                                           # Root package
@@ -36,9 +29,7 @@ packages:
   - 'packages/@brix/platform-commons/packages/client/platform-i18n-web'         # i18n
   - 'packages/@brix/platform-commons/packages/client/platform-navigation-web'   # Navigation
   - 'packages/@brix/platform-commons/packages/client/platform-frame-web'        # Frame (layout/theme/pages)
-  - 'packages/@brix/platform-commons/packages/client/platform-frame-mobile'     # Mobile frame (shell/navigation/plugins)
   - 'packages/@brix/platform-commons/packages/client/platform-tenant-web'       # Tenant capability (multi-tenancy)
-  - 'packages/@brix/platform-commons/packages/client/platform-tenant-mobile'    # Mobile tenant capability
   - 'packages/@brix/platform-commons/packages/client/platform-admin-web'        # Platform super-admin SDK (SSOT v1.0 §9)
 
   # Platform DevTools - Development and build tooling

@@ -37,13 +37,7 @@
     "baseUrl": ".",
     "paths": {
       /* Web Adapters */
-      "@brix/infra-adapter-http-web": ["./packages/web/infra-adapter-http-web/src"],
-      /* Mobile Adapters */
-      "@brix/infra-adapter-module-mobile": ["./packages/mobile/infra-adapter-module-mobile/src"],
-      "@brix/infra-adapter-navigation-mobile": ["./packages/mobile/infra-adapter-navigation-mobile/src"],
-      "@brix/infra-adapter-storage-mobile": ["./packages/mobile/infra-adapter-storage-mobile/src"],
-      "@brix/infra-adapter-device-mobile": ["./packages/mobile/infra-adapter-device-mobile/src"],
-      "@brix/infra-adapter-push-mobile": ["./packages/mobile/infra-adapter-push-mobile/src"]
+      "@brix/infra-adapter-http-web": ["./packages/web/infra-adapter-http-web/src"]
     }
   },
   "exclude": ["node_modules", "dist", "build", "coverage"]

@@ -1914,6 +1914,10 @@ All notable changes to Brix Framework are documented here.
 - **The menus and routes from plugin manifests in `@brix-sdk/platform-navigation-web`:** `ManifestAggregator`, `MenuRegistry`,
   `DynamicMenuProvider` and their types. Only the routes that left `platform-frame-web` used them. `NavigationCapabilityImpl`, `PageRegistry`
   and `GovernancePolicyImpl` stay. A host builds its menu and routes from its own composition.
+- **The nine React Native packages:** `@brix-sdk/runtime-sdk-api-mobile`, `@brix-sdk/platform-frame-mobile`, `@brix-sdk/platform-tenant-mobile`
+  and `@brix-sdk/infra-adapter-{module,navigation,storage,device,biometric,push}-mobile`. No app used them, and npm has none of them. The plug-in
+  form `ui-mobile` stays in the manifest. The lint rule for a Repository's HTTP calls knows the web contract only; the rest of the layer rules still
+  holds for a `ui-mobile` package. Nothing to do.
 - **The two packages of the old sign-in:** `@brix-sdk/platform-auth-ui-web` (login and register forms, Google buttons,
   `PermissionGate`, `usePermission`) and `@brix-sdk/platform-auth-service-web` (a login that kept its tokens in the browser).
   No page used them, the server no longer has the paths that they called, and npm has neither. Signing in happens on the host's
