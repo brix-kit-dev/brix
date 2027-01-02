@@ -38,7 +38,6 @@ The SDK provides contracts for the following runtime capabilities:
 | **Http** | Unified HTTP request handling |
 | **Theme** | Theme management and customization |
 | **I18n** | Internationalization support |
-| **Layout** | Layout management and contribution |
 
 ## Usage
 
@@ -100,7 +99,6 @@ src/
     ├── event.ts          # Event bus types
     ├── http.ts           # HTTP client types
     ├── i18n.ts           # Internationalization types
-    ├── layout.ts         # Layout types
     ├── navigation.ts     # Navigation types
     ├── plugin.ts         # Plugin entry, lifecycle and context types
     ├── state.ts          # State management types

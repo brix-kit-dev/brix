@@ -31,12 +31,12 @@
  *
  * [Design Decisions]
  * - Interfaces that referenced implementation-layer classes (StateStore, EventRouter,
- *   LayoutStore, etc.) are rewritten to use generic object shapes or callback
+ *   etc.) are rewritten to use generic object shapes or callback
  *   signatures so they remain free of implementation-layer imports.
  * - Interfaces that already used pure callback/value types (AuthCapabilityConfig,
  *   TenantCapabilityConfig) are migrated as-is.
  * - Interfaces that extended implementation-layer config types (I18nStoreConfig,
- *   LayoutConfig, ThemeStoreConfig) now inline the relevant fields.
+ *   ThemeStoreConfig) now inline the relevant fields.
  *
  * @module @brix-sdk/runtime-sdk-api-web/types/capability-config
  * @version 3.2.0
@@ -69,9 +69,6 @@ import type {
   LanguageInfo,
   LocaleCode,
 } from './i18n';
-import type {
-  LayoutMode,
-} from './layout';
 import type {
   ThemeMode,
   ThemePreset,
@@ -555,73 +552,6 @@ export interface PluginStateCapabilityConfig {
   namespaceManager: NamespaceManagerLike;
   /** Current plugin ID (used as namespace) */
   pluginId: string;
-}
-
-// ============================================================================
-// Layout Capability Config
-// ============================================================================
-
-/**
- * Layout governance policy for the layout capability config.
- *
- * @since 3.2.0
- */
-export interface LayoutGovernancePolicy {
-  /** Allow fullscreen requests */
-  allowFullscreen?: boolean;
-  /** Allow sidebar hide requests */
-  allowHideSidebar?: boolean;
-  /** Allow header hide requests */
-  allowHideHeader?: boolean;
-  /** Plugin IDs explicitly allowed for layout changes */
-  allowedPlugins?: string[];
-  /** Plugin IDs explicitly blocked from layout changes */
-  blockedPlugins?: string[];
-}
-
-/**
- * Configuration for an implementation of LayoutCapability (Brix has none today).
- *
- * Inlines the relevant LayoutConfig fields so this interface is
- * self-contained within the contract layer.
- *
- * @example
- * ```typescript
- * const layoutCapability = new MyLayoutCapability({
- *   pluginId: 'booking-plugin',
- *   layoutMode: 'console',
- *   layoutStore: sharedLayoutStore,
- * });
- * ```
- * @since 3.2.0
- */
-export interface LayoutCapabilityConfig {
-  /** Requesting plugin ID */
-  pluginId: string;
-  /** Default sidebar visibility */
-  defaultSidebarVisible?: boolean;
-  /** Default sidebar collapsed state */
-  defaultSidebarCollapsed?: boolean;
-  /** Default header visibility */
-  defaultHeaderVisible?: boolean;
-  /** Default footer visibility */
-  defaultFooterVisible?: boolean;
-  /** Layout mode */
-  layoutMode?: LayoutMode;
-  /** Responsive breakpoints */
-  breakpoints?: Record<string, number>;
-  /** Sidebar width (px) */
-  sidebarWidth?: number;
-  /** Sidebar collapsed width (px) */
-  sidebarCollapsedWidth?: number;
-  /** Header height (px) */
-  headerHeight?: number;
-  /** Footer height (px) */
-  footerHeight?: number;
-  /** Governance policy */
-  governancePolicy?: LayoutGovernancePolicy;
-  /** Shared layout store (optional, for store sharing) */
-  layoutStore?: unknown;
 }
 
 // ============================================================================

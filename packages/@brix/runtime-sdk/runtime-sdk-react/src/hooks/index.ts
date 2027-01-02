@@ -21,7 +21,7 @@
  *
  * [v3.2 Refactoring Notes]
  * Migrated from @brix-sdk/runtime-sdk-api-web to a standalone React binding package.
- * Added useTheme, useLayout, useResponsive hooks migrated from shell-web.
+ * Added the useTheme hook, migrated from shell-web.
  *
  * [v3.2.1 UI Adapter Support]
  * Added useUI hook for accessing UIAdapter from RuntimeContext.
@@ -40,10 +40,8 @@ export {
   type HttpRequestState 
 } from './useHttp';
 
-// Layout and Theme Hooks (migrated from shell-web in v3.1)
+// Theme Hook (migrated from shell-web in v3.1)
 export { useTheme, type UseThemeResult } from './useTheme';
-export { useLayout, type UseLayoutResult } from './useLayout';
-export { useResponsive, type UseResponsiveResult } from './useResponsive';
 
 // UI Adapter Hook (v3.2.1 Phase 2 UI Adapter)
 export { useUI, useUIOptional, type UseUIResult } from './useUI';

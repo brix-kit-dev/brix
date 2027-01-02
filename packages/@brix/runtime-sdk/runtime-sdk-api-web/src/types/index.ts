@@ -35,7 +35,6 @@
  * Added the following capability interface type files:
  * - i18n.ts: Internationalization capability types (I18nCapability)
  * - theme.ts: Theme capability types (ThemeCapability)
- * - layout.ts: Layout capability types (LayoutCapability)
  *
  * [Design Principles]
  * - Each file has a single responsibility
@@ -97,11 +96,6 @@ export * from './i18n';
 // Theme Capability Types (v3.2.0 added)
 // =========================================
 export * from './theme';
-
-// =========================================
-// Layout Capability Types (v3.2.0 added)
-// =========================================
-export * from './layout';
 
 // =========================================
 // UI Adapter Capability Types (v3.2.0 Phase 1 UI Adapter)

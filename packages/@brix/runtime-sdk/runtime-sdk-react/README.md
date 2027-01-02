@@ -42,7 +42,6 @@ import {
   useEventBus,
   usePluginState,
   useTheme,
-  useLayout,
   useUI
 } from '@brix-sdk/runtime-sdk-react';
 
@@ -69,9 +68,7 @@ function MyComponent() {
 | `useEventBus` | Cross-plugin event communication |
 | `usePluginState` | Plugin-scoped state management |
 | `useTheme` | Theme customization |
-| `useLayout` | Layout configuration |
 | `useUI` | UI component adapter |
-| `useResponsive` | Responsive breakpoint detection |
 
 ## Peer Dependencies
 

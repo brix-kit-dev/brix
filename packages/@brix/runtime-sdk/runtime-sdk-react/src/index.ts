@@ -64,10 +64,8 @@ export {
   useUI,
   useUIOptional,
   
-  // Layout and Theme Hooks (migrated from shell-web in v3.1)
+  // Theme Hook (migrated from shell-web in v3.1)
   useTheme,
-  useLayout,
-  useResponsive,
   
   // I18n Hook (v3.3.0 Phase 3.4 i18n chain activation)
   useI18n,
@@ -97,8 +95,6 @@ export {
   type UseHttpResult,
   type HttpRequestState,
   type UseThemeResult,
-  type UseLayoutResult,
-  type UseResponsiveResult,
   type UseUIResult,
   type UseI18nResult,
   type UseTenantResult,

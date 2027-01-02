@@ -15,7 +15,6 @@ exports[`API Export Stability Tests (Golden File) > should export all expected m
   "HTTP_ERROR_TOAST_DEDUP_WINDOW_MS",
   "HttpCapabilityType",
   "I18nCapabilityType",
-  "LayoutCapabilityType",
   "NavigationCapabilityType",
   "PluginStateCapabilityType",
   "RouterCapabilityType",

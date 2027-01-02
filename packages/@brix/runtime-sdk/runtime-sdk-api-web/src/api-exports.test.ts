@@ -49,7 +49,6 @@ const EXPECTED_CAPABILITY_TYPES = [
   'ConfigCapabilityType',
   'I18nCapabilityType',
   'ThemeCapabilityType',
-  'LayoutCapabilityType',
 ] as const;
 
 /**

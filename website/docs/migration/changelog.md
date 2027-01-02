@@ -1907,6 +1907,9 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **The layout in `@brix-sdk/runtime-sdk-api-web` and `@brix-sdk/runtime-sdk-react`:** `LayoutCapability`, `useLayout()`, `useResponsive()`,
+  `LayoutCapabilityConfig`, `LayoutGovernancePolicy` and their types. Nothing implemented them: the host's console lays out its own frame, and
+  a page lays out itself with the components of `useUI()`. To do: nothing, a call of these hooks always failed.
 - **Loading plugins at run time in `@brix-sdk/runtime-sdk-api-web` and `@brix-sdk/runtime-sdk-react`:** `RemoteLoader`, `PluginLoaderCapability`,
   `usePluginLoader()`, `usePluginLoaderOptional()`, `PluginLoader`, `PluginInstance`, `PluginManifest`, `PluginMetadata`, `PluginDependency`,
   `PluginLoadError`, `PageConfig`, `ModuleMetadata`, `ModuleState`, `ModuleLifecycleEvent` and their types. Nothing implemented them: a host
