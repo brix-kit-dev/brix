@@ -165,7 +165,7 @@ const BASE_RESTRICTED_IMPORT_PATTERNS = [
   // (standard-link queue item 19, 19a).
   {
     group: ['eventemitter3', 'mitt', 'tiny-emitter'],
-    message: '[Red Line 8] Direct use of third-party event libraries is prohibited. Use @brix/platform-eventbus-web for event communication.'
+    message: '[Red Line 8] Direct use of third-party event libraries is prohibited. Use useEventBus() of @brix-sdk/runtime-sdk-react.'
   }
 ];
 
@@ -173,8 +173,8 @@ const BASE_RESTRICTED_IMPORT_PATTERNS = [
  * Base red line paths - prohibit specific named imports
  */
 const BASE_RESTRICTED_IMPORT_PATHS = [
-  { name: 'events', message: '[Red Line 8] Direct use of EventEmitter is prohibited. Use @brix/platform-eventbus-web' },
-  { name: 'node:events', message: '[Red Line 8] Direct use of EventEmitter is prohibited. Use @brix/platform-eventbus-web' }
+  { name: 'events', message: '[Red Line 8] Direct use of EventEmitter is prohibited. Use useEventBus() of @brix-sdk/runtime-sdk-react.' },
+  { name: 'node:events', message: '[Red Line 8] Direct use of EventEmitter is prohibited. Use useEventBus() of @brix-sdk/runtime-sdk-react.' }
 ];
 
 /**

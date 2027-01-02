@@ -47,7 +47,6 @@ pnpm lint
 ```
 runtime-sdk/
 ├── runtime-manifest/           # Manifest definitions (Java)
-├── runtime-manifest-web/       # Manifest definitions (Web)
 ├── runtime-orchestrator/       # Runtime orchestrator (Java)
 ├── runtime-orchestrator-web/   # Runtime orchestrator (Web)
 ├── runtime-sdk-api/            # SDK API contracts (Java)

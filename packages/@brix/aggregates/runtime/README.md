@@ -5,7 +5,7 @@
 > **Purpose**: Aggregate entry-point for all runtime-sdk packages
 
 This module is a **planned aggregate** that will re-export the runtime
-SDK packages (api, orchestrator, manifest, react hooks) from a single
+SDK packages (api, orchestrator, react hooks) from a single
 entry point for simplified plugin development setup.
 
 ## Planned Scope
@@ -14,8 +14,7 @@ entry point for simplified plugin development setup.
 @brix/aggregates-runtime
   ├── re-exports from @brix-sdk/runtime-sdk-api-web
   ├── re-exports from @brix-sdk/runtime-sdk-react
-  ├── re-exports from @brix-sdk/runtime-orchestrator-web
-  └── re-exports from @brix-sdk/runtime-manifest-web
+  └── re-exports from @brix-sdk/runtime-orchestrator-web
 ```
 
 ## Why Empty

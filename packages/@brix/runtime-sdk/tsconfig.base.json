@@ -37,8 +37,7 @@
     "baseUrl": ".",
     "paths": {
       "@brix/runtime-sdk-api-web": ["./runtime-sdk-api-web/src"],
-      "@brix/runtime-orchestrator-web": ["./runtime-orchestrator-web/src"],
-      "@brix/runtime-manifest-web": ["./runtime-manifest-web/src"]
+      "@brix/runtime-orchestrator-web": ["./runtime-orchestrator-web/src"]
     }
   },
   "exclude": ["node_modules", "dist", "build", "coverage"]

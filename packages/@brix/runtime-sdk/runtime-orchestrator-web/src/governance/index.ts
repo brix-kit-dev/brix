@@ -18,11 +18,6 @@
  * @description Exports governance types and enforcer for Host-layer consumption.
  * @module @brix-sdk/runtime-orchestrator-web/governance
  * @version 3.2.1
- *
- * [Architecture Note]
- * GovernedEventRouter is NOT included here because it extends EventRouter
- * from platform-eventbus-web, which would add a cross-layer dependency.
- * GovernedEventRouter remains in the Host/enterprise layer as integration glue.
  */
 
 // Types

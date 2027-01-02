@@ -358,7 +358,7 @@ export interface I18nCapabilityConfig {
 /**
  * Abstract event router interface for event bus config.
  *
- * Defines the event routing contract required by EventBusCapabilityImpl.
+ * Defines the event routing contract that an implementation of EventBusCapability needs (Brix has none today).
  *
  * @since 3.2.0
  */
@@ -395,7 +395,7 @@ export interface EventLoggerLike {
  *
  * <p>Mirrors the backend {@code ObservabilityCapability} pattern.
  * Host injects the concrete implementation (e.g., OpenTelemetry-based)
- * while EventBusCapabilityImpl only depends on this abstract interface.</p>
+ * while an implementation of EventBusCapability only depends on this abstract interface.</p>
  *
  * @since 3.2.0
  */
@@ -405,14 +405,14 @@ export interface ObservabilityLike {
 }
 
 /**
- * Configuration for EventBusCapabilityImpl.
+ * Configuration for an implementation of EventBusCapability.
  *
  * Uses abstract interfaces (EventRouterLike, EventLoggerLike) instead of
  * concrete classes from the implementation layer.
  *
  * @example
  * ```typescript
- * const eventBusCapability = new EventBusCapabilityImpl({
+ * const eventBusCapability = new MyEventBusCapability({
  *   eventRouter: globalEventRouter,
  *   eventLogger: eventLogger,
  *   pluginId: 'booking',

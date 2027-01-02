@@ -39,7 +39,6 @@ runtime-sdk/
 ├── runtime-manifest/         # Java manifest parsing and validation
 ├── runtime-orchestrator/     # Java lifecycle orchestration and event routing
 ├── runtime-sdk-api-web/      # Web capability contracts and shared frontend types
-├── runtime-manifest-web/     # Web manifest parsing and validation
 ├── runtime-orchestrator-web/ # Web runtime orchestration
 ├── runtime-sdk-react/        # React bindings for the web runtime
 └── runtime-sdk-api-mobile/   # Mobile capability contracts
@@ -67,7 +66,6 @@ runtime-sdk/
 | Module | Responsibility | Notes |
 |--------|----------------|-------|
 | `@brix-sdk/runtime-sdk-api-web` | web capability contracts and shared types | primary dependency for web plugins |
-| `@brix-sdk/runtime-manifest-web` | manifest parsing and validation | supports declarative plugin loading |
 | `@brix-sdk/runtime-orchestrator-web` | runtime composition and plugin lifecycle | used by web Hosts |
 | `@brix-sdk/runtime-sdk-react` | React integration helpers and providers | binds capability access into React applications |
 

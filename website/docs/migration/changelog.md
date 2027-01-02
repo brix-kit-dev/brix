@@ -1827,6 +1827,11 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **Three web packages that nothing used:** `@brix-sdk/brix`, which only passed on what other packages export,
+  `@brix-sdk/runtime-manifest-web` (a second manifest format, for plugins loaded at run time) and
+  `@brix-sdk/platform-eventbus-web` (an event bus inside one page). npm has none of them. Import hooks from
+  `@brix-sdk/runtime-sdk-react` and types from `@brix-sdk/runtime-sdk-api-web`, as the scaffold does. The contract
+  `EventBusCapability` and `useEventBus()` stay; a host that needs them gives an implementation of its own.
 - **Five web adapters that nothing used:** `@brix-sdk/infra-adapter-mf-web` (Module Federation), `-iframe-web`, `-router-web`
   (React Router), `-state-web` (Zustand) and `-native-web`. No console, sign-in page or scaffold template imported them, and
   npm has none of them. The contracts stay in `@brix-sdk/runtime-sdk-api-web`. To do in a host that used one from the

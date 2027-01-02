@@ -41,7 +41,6 @@ function Publish-Package {
 $phase1 = @(
     @{ path = "packages/@brix/runtime-sdk/runtime-sdk-api-web"; name = "@brix-sdk/runtime-sdk-api-web" },
     @{ path = "packages/@brix/runtime-sdk/runtime-sdk-react"; name = "@brix-sdk/runtime-sdk-react" },
-    @{ path = "packages/@brix/runtime-sdk/runtime-manifest-web"; name = "@brix-sdk/runtime-manifest-web" },
     @{ path = "packages/@brix/runtime-sdk/runtime-orchestrator-web"; name = "@brix-sdk/runtime-orchestrator-web" },
     @{ path = "packages/@brix/shared-runtime/shared-runtime-web"; name = "@brix-sdk/shared-runtime-web" }
 )
@@ -56,7 +55,6 @@ $phase2 = @(
 $phase3 = @(
     @{ path = "packages/@brix/platform-commons/packages/client/platform-shared"; name = "@brix-sdk/platform-shared" },
     @{ path = "packages/@brix/platform-commons/packages/client/platform-config-web"; name = "@brix-sdk/platform-config-web" },
-    @{ path = "packages/@brix/platform-commons/packages/client/platform-eventbus-web"; name = "@brix-sdk/platform-eventbus-web" },
     @{ path = "packages/@brix/platform-commons/packages/client/platform-i18n-web"; name = "@brix-sdk/platform-i18n-web" },
     @{ path = "packages/@brix/platform-commons/packages/client/platform-navigation-web"; name = "@brix-sdk/platform-navigation-web" },
     @{ path = "packages/@brix/platform-commons/packages/client/platform-router-web"; name = "@brix-sdk/platform-router-web" },
@@ -73,11 +71,6 @@ $phase4 = @(
     @{ path = "packages/@brix/platform-devtools/@brix/create-brix"; name = "@brix-sdk/create-brix" }
 )
 
-# Phase 5: Aggregate Package
-$phase5 = @(
-    @{ path = "packages/@brix/brix"; name = "@brix-sdk/brix" }
-)
-
 Write-Host "🚀 Brix SDK npm Publish Script" -ForegroundColor Yellow
 Write-Host "================================`n"
 
@@ -85,8 +78,7 @@ $allPhases = @(
     @{ name = "Phase 1: Core Runtime SDK"; packages = $phase1 },
     @{ name = "Phase 2: Infrastructure Adapters"; packages = $phase2 },
     @{ name = "Phase 3: Platform Capabilities"; packages = $phase3 },
-    @{ name = "Phase 4: Devtools"; packages = $phase4 },
-    @{ name = "Phase 5: Aggregate Package"; packages = $phase5 }
+    @{ name = "Phase 4: Devtools"; packages = $phase4 }
 )
 
 $failed = @()

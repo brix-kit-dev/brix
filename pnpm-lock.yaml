@@ -50,46 +50,6 @@ importers:
         specifier: ^5.3.0
         version: 5.9.3
 
-  packages/@brix/brix:
-    dependencies:
-      '@brix-sdk/runtime-manifest-web':
-        specifier: workspace:*
-        version: link:../runtime-sdk/runtime-manifest-web
-      '@brix-sdk/runtime-orchestrator-web':
-        specifier: workspace:*
-        version: link:../runtime-sdk/runtime-orchestrator-web
-      '@brix-sdk/runtime-sdk-api-web':
-        specifier: workspace:*
-        version: link:../runtime-sdk/runtime-sdk-api-web
-      '@brix-sdk/runtime-sdk-react':
-        specifier: workspace:*
-        version: link:../runtime-sdk/runtime-sdk-react
-      '@brix-sdk/shared-runtime-web':
-        specifier: workspace:*
-        version: link:../shared-runtime/shared-runtime-web
-      react:
-        specifier: ^18.2.0
-        version: 18.3.1
-      react-dom:
-        specifier: ^18.2.0
-        version: 18.3.1(react@18.3.1)
-    devDependencies:
-      '@brix-sdk/eslint-config-architecture':
-        specifier: workspace:*
-        version: link:../platform-devtools/eslint-config-architecture
-      '@types/react':
-        specifier: ^18.2.0
-        version: 18.3.28
-      rimraf:
-        specifier: ^5.0.5
-        version: 5.0.10
-      tsup:
-        specifier: ^8.0.1
-        version: 8.5.1(typescript@5.9.3)
-      typescript:
-        specifier: ^5.3.3
-        version: 5.9.3
-
   packages/@brix/infra-adapters:
     dependencies:
       react:
@@ -557,31 +517,6 @@ importers:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
-
-  packages/@brix/platform-commons/packages/client/platform-eventbus-web:
-    dependencies:
-      '@brix-sdk/runtime-sdk-api-web':
-        specifier: workspace:*
-        version: link:../../../../runtime-sdk/runtime-sdk-api-web
-    devDependencies:
-      '@brix-sdk/eslint-config-architecture':
-        specifier: workspace:*
-        version: link:../../../../platform-devtools/eslint-config-architecture
-      '@vitest/coverage-v8':
-        specifier: ^1.2.0
-        version: 1.6.1(vitest@1.6.1)
-      rimraf:
-        specifier: ^5.0.5
-        version: 5.0.10
-      tsup:
-        specifier: ^8.0.1
-        version: 8.5.1(typescript@5.9.3)
-      typescript:
-        specifier: ^5.3.2
-        version: 5.9.3
-      vitest:
-        specifier: ^1.2.0
-        version: 1.6.1(@types/node@20.19.34)(jsdom@24.1.3)
 
   packages/@brix/platform-commons/packages/client/platform-frame-mobile:
     devDependencies:
@@ -1089,22 +1024,6 @@ importers:
       vitest:
         specifier: ^1.2.0
         version: 1.6.1(@types/node@20.19.34)(jsdom@24.1.3)
-
-  packages/@brix/runtime-sdk/runtime-manifest-web:
-    dependencies:
-      '@brix-sdk/runtime-sdk-api-web':
-        specifier: workspace:*
-        version: link:../runtime-sdk-api-web
-    devDependencies:
-      '@brix-sdk/eslint-config-architecture':
-        specifier: workspace:*
-        version: link:../../platform-devtools/eslint-config-architecture
-      tsup:
-        specifier: ^8.0.1
-        version: 8.5.1(typescript@5.9.3)
-      typescript:
-        specifier: ^5.3.0
-        version: 5.9.3
 
   packages/@brix/runtime-sdk/runtime-orchestrator-web:
     dependencies:

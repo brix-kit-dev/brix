@@ -6,7 +6,7 @@
   "baseBranch": "main",
   "updateInternalDependencies": "patch",
   "fixed": [
-    ["@brix-sdk/runtime-sdk-api-web", "@brix-sdk/runtime-sdk-api-mobile", "@brix-sdk/runtime-sdk-react", "@brix-sdk/runtime-orchestrator-web", "@brix-sdk/runtime-manifest-web"]
+    ["@brix-sdk/runtime-sdk-api-web", "@brix-sdk/runtime-sdk-api-mobile", "@brix-sdk/runtime-sdk-react", "@brix-sdk/runtime-orchestrator-web"]
   ],
   "linked": [
     ["@brix-sdk/infra-adapter-*"],

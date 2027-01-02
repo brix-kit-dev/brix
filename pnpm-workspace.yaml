@@ -12,13 +12,11 @@ packages:
   # ==================== Core Packages ====================
   
   # Runtime SDK - Capability contracts and orchestration engine
-  - 'packages/@brix/brix'                                 # Public frontend SDK facade
   - 'packages/@brix/runtime-sdk'                          # Root package
   - 'packages/@brix/runtime-sdk/runtime-sdk-api-web'      # Web API contracts
   - 'packages/@brix/runtime-sdk/runtime-sdk-api-mobile'   # Mobile API contracts  
   - 'packages/@brix/runtime-sdk/runtime-sdk-react'        # React bindings
   - 'packages/@brix/runtime-sdk/runtime-orchestrator-web' # Web orchestrator
-  - 'packages/@brix/runtime-sdk/runtime-manifest-web'     # Manifest loader
   
   # Infrastructure Adapters - Concrete capability implementations
   - 'packages/@brix/infra-adapters'                                       # Root package
@@ -39,7 +37,6 @@ packages:
   - 'packages/@brix/platform-commons/packages/client/platform-auth-service-web' # Auth service
   - 'packages/@brix/platform-commons/packages/client/platform-auth-ui-web'      # Auth UI
   - 'packages/@brix/platform-commons/packages/client/platform-config-web'       # Config management
-  - 'packages/@brix/platform-commons/packages/client/platform-eventbus-web'     # Event bus
   - 'packages/@brix/platform-commons/packages/client/platform-i18n-web'         # i18n
   - 'packages/@brix/platform-commons/packages/client/platform-navigation-web'   # Navigation
   - 'packages/@brix/platform-commons/packages/client/platform-router-web'       # Router

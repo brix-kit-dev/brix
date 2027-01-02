@@ -20,7 +20,6 @@ const TYPE_DEPENDENCIES = [
   '@brix-sdk/platform-auth-ui-web',
   '@brix-sdk/platform-auth-web',
   '@brix-sdk/runtime-orchestrator-web',
-  '@brix-sdk/runtime-manifest-web',
   // platform-hosted-login-web's imports (standard-link plan queue item 16, 16d); the declarations of a UI adapter need
   // the design tokens' first.
   '@brix-sdk/platform-design-tokens',
