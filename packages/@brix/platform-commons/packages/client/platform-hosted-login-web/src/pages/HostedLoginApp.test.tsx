@@ -116,7 +116,7 @@ describe('HostedLoginApp', () => {
   it('explains a missing tenant without offering a credential field', async () => {
     renderApp(repository({ state: vi.fn(async () => ({ step: 'no-tenant' as const })) }));
 
-    expect(await screen.findByText('You have not joined a tenant yet')).toBeTruthy();
+    expect(await screen.findByText('There is no tenant that you can enter')).toBeTruthy();
     expect(document.querySelector('input')).toBeNull();
   });
 

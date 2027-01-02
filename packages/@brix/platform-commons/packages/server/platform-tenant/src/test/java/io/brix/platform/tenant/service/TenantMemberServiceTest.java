@@ -34,6 +34,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import tools.jackson.databind.ObjectMapper;
 
 import io.brix.platform.tenant.core.SnowflakeIdGenerator;
+import io.brix.platform.tenant.enums.MemberStatus;
 import io.brix.platform.tenant.enums.TenantMemberType;
 import io.brix.platform.tenant.repository.TenantAuditLogRepository;
 import io.brix.platform.tenant.repository.TenantMemberRepository;
@@ -56,8 +57,8 @@ class TenantMemberServiceTest extends TenantDatabaseTest {
     private static final long ACME = 1;
     private static final long OWNER = 101;
     private static final long MEMBER = 103;
-    private static final StaffCaller ADMINISTRATOR = new StaffCaller(ACME, 102, false);
-    private static final StaffCaller APPOINTS_OWNERS = new StaffCaller(ACME, OWNER, true);
+    private static final StaffCaller ADMINISTRATOR = new StaffCaller(ACME, 102, TenantMemberType.ADMIN, false);
+    private static final StaffCaller APPOINTS_OWNERS = new StaffCaller(ACME, OWNER, TenantMemberType.OWNER, true);
 
     @Autowired
     private TenantMemberRepository members;
@@ -179,6 +180,83 @@ class TenantMemberServiceTest extends TenantDatabaseTest {
             staff.shutdownNow();
         }
         assertEquals("MEMBER 3", roleAndVersion(MEMBER));
+    }
+
+    /** Somebody puts an administrator down or out of use while a call of theirs, let in before, waits for the row. */
+    @Test
+    void whatIsDoneToSomebodyIsNotUndoneByACallOfTheirsThatWasOnItsWay() throws Exception {
+        long administrator = ADMINISTRATOR.memberId();
+        whileTheirCallWaits("member_type = 'MEMBER'",
+            () -> changeRole(ADMINISTRATOR, administrator, TenantMemberType.ADMIN));
+        assertEquals("MEMBER ACTIVE 2", roleStatusAndVersion(administrator));
+        whileTheirCallWaits("member_type = 'ADMIN', status = 'DISABLED'",
+            () -> changeStatus(ADMINISTRATOR, administrator, MemberStatus.ACTIVE));
+        assertEquals("ADMIN DISABLED 3", roleStatusAndVersion(administrator));
+        assertRefused(Code.CALLER_CHANGED, () -> changeRole(ADMINISTRATOR, MEMBER, TenantMemberType.ADMIN));
+        assertEquals("0", row("SELECT count(*) FROM biz_tenant_audit_log"));
+    }
+
+    private static void whileTheirCallWaits(String change, Executable call) throws Exception {
+        ExecutorService staff = Executors.newSingleThreadExecutor();
+        try (Connection first = DATABASE.connect(); Statement statement = first.createStatement()) {
+            first.setAutoCommit(false);
+            statement.execute("UPDATE sys_tenant_member SET " + change + ", authz_version = authz_version + 1"
+                + " WHERE id = 102");
+            Future<?> theirs = staff.submit(() -> assertRefused(Code.CALLER_CHANGED, call));
+            DATABASE.awaitSessionsWaitingForALock(1);
+            first.commit();
+            theirs.get(20, TimeUnit.SECONDS);
+        } finally {
+            staff.shutdownNow();
+        }
+    }
+
+    /** Multi-tenant §8.2: no access token of before lets them in, also once they are back. */
+    @Test
+    void aMemberGoesOutOfUseAndComesBackInTheRoleThatTheyHad() throws SQLException {
+        changeStatus(ADMINISTRATOR, MEMBER, MemberStatus.DISABLED);
+        assertEquals("MEMBER DISABLED 2", roleStatusAndVersion(MEMBER));
+        assertEquals("MEMBER_DISABLED by 102 TENANT_MEMBER 103 {}", audited());
+        assertEquals("MEMBER ACTIVE 1", roleStatusAndVersion(203), "the same person in another tenant");
+
+        changeStatus(ADMINISTRATOR, MEMBER, MemberStatus.DISABLED);
+        assertEquals("MEMBER DISABLED 2", roleStatusAndVersion(MEMBER), "they are out of use already");
+        assertEquals("1", row("SELECT count(*) FROM biz_tenant_audit_log"));
+
+        changeStatus(ADMINISTRATOR, MEMBER, MemberStatus.ACTIVE);
+        assertEquals("MEMBER ACTIVE 3", roleStatusAndVersion(MEMBER));
+        assertEquals("1", row("SELECT count(*) FROM biz_tenant_audit_log WHERE action = 'MEMBER_ENABLED'"));
+    }
+
+    @Test
+    void whoMayNotAppointOwnersTakesNoneOutOfUse() throws SQLException {
+        assertRefused(Code.OWNER_ONLY, () -> changeStatus(ADMINISTRATOR, OWNER, MemberStatus.DISABLED));
+        assertEquals("OWNER ACTIVE 1", roleStatusAndVersion(OWNER));
+    }
+
+    @Test
+    void onlyWhoIsInTheTenantGoesOutOfUseOrComesBack() throws SQLException {
+        for (long nobody : List.of(203L, 999L, 105L, 106L)) {
+            for (MemberStatus status : List.of(MemberStatus.ACTIVE, MemberStatus.DISABLED)) {
+                assertRefused(Code.MEMBER_NOT_FOUND, () -> changeStatus(APPOINTS_OWNERS, nobody, status));
+            }
+        }
+        assertEquals("MEMBER ACTIVE 1", roleStatusAndVersion(203));
+        assertEquals("MEMBER INVITED 1", roleStatusAndVersion(105));
+        assertEquals("MEMBER REVOKED 1", roleStatusAndVersion(106));
+        assertEquals("0", row("SELECT count(*) FROM biz_tenant_audit_log"));
+    }
+
+    private void changeStatus(StaffCaller caller, long member, MemberStatus status) {
+        new TransactionTemplateUnitOfWork(transactions).required(() -> {
+            service.changeStatus(caller, member, status);
+            return null;
+        });
+    }
+
+    private static String roleStatusAndVersion(long member) throws SQLException {
+        return row("SELECT concat_ws(' ', member_type, status, authz_version) FROM sys_tenant_member WHERE id = "
+            + member);
     }
 
     private void changeRole(StaffCaller caller, long member, TenantMemberType role) {

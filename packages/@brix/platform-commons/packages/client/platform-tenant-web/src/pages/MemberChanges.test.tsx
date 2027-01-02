@@ -27,7 +27,7 @@ const member = (memberId: string, memberType: string, self = false): TenantMembe
 
 /** What the server has, and what it does with a change. */
 let members: TenantMemberDto[];
-let change: (call: { url: string; data: { role: string } }) => void;
+let change: (call: { url: string; data: { role?: string; status?: string } }) => void;
 
 const changes = () => request.mock.calls.map(([call]) => call).filter((call) => call.method !== 'GET');
 const dialog = () => within(screen.getByRole('dialog'));
@@ -36,34 +36,39 @@ const choose = (role: string): void => {
   fireEvent.change(dialog().getByLabelText('新角色'), { target: { value: role } });
 };
 
-async function openDialogFor(row: number): Promise<void> {
-  render(<TenantMemberPage />);
-  await screen.findByText('1@example.test');
+function pressInRow(row: number, name: string): void {
   const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1);
-  fireEvent.click(within(rows[row]!).getByRole('button', { name: '改角色' }));
+  fireEvent.click(within(rows[row]!).getByRole('button', { name }));
 }
 
+async function openDialogFor(row: number, name = '改角色'): Promise<void> {
+  render(<TenantMemberPage />);
+  await screen.findByText('1@example.test');
+  pressInRow(row, name);
+}
+
+beforeEach(() => {
+  caller.permissions = ['tenant:member:read', 'tenant:member:update-role'];
+  members = [member('1', 'OWNER'), member('2', 'ADMIN', true), member('3', 'MEMBER')];
+  change = ({ url, data: { role, status } }) => {
+    members = members.map((one) => (one.memberId !== url.split('/')[3] ? one : {
+      ...one, memberType: role ?? one.memberType, status: status ?? one.status,
+    }));
+  };
+  request.mockImplementation(async (call) => {
+    if (call.method !== 'GET') {
+      return { data: change(call) };
+    }
+    return { data: { scope: 'TENANT', items: members, page: 1, size: 20, total: members.length } };
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+});
+
 describe('another role for a member', () => {
-  beforeEach(() => {
-    caller.permissions = ['tenant:member:read', 'tenant:member:update-role'];
-    members = [member('1', 'OWNER'), member('2', 'ADMIN', true), member('3', 'MEMBER')];
-    change = ({ url, data }) => {
-      const id = url.split('/')[3];
-      members = members.map((one) => (one.memberId === id ? { ...one, memberType: data.role } : one));
-    };
-    request.mockImplementation(async (call) => {
-      if (call.method !== 'GET') {
-        return { data: change(call) };
-      }
-      return { data: { scope: 'TENANT', items: members, page: 1, size: 20, total: members.length } };
-    });
-  });
-
-  afterEach(() => {
-    cleanup();
-    vi.resetAllMocks();
-  });
-
   it('is offered for everybody but an owner, and only to whoever may give it', async () => {
     render(<TenantMemberPage />);
     await screen.findByText('1@example.test');
@@ -81,7 +86,7 @@ describe('another role for a member', () => {
     await openDialogFor(2);
     expect(dialog().getByText('3@example.test 现在是成员。改了马上生效，对方不用重新登录。')).toBeTruthy();
     expect(dialog().getByLabelText<HTMLSelectElement>('新角色').value).toBe('ADMIN');
-    expect(dialog().getByText('还能看到全部成员，邀请管理员和成员，改他们的角色。')).toBeTruthy();
+    expect(dialog().getByText('还能看到全部成员，邀请、停用管理员和成员，改他们的角色。')).toBeTruthy();
     expect(within(dialog().getByLabelText('新角色')).getAllByRole('option').map((one) => one.textContent))
       .toEqual(['成员', '管理员']);
 
@@ -117,7 +122,8 @@ describe('another role for a member', () => {
   });
 
   it.each([
-    ['platform-tenant.owner_only', 403, '对方现在是所有者，这里改不了所有者的角色。请关上这个窗口，刷新名单。'],
+    ['platform-tenant.owner_only', 403, '对方现在是所有者，这里改不了所有者。请关上这个窗口，刷新名单。'],
+    ['platform-tenant.caller_changed', 403, '这次没有做：您自己的角色刚刚改了，或者您被停用了。请刷新整个页面。'],
     ['platform-tenant.member_not_found', 404, '找不到这位成员了。请关上这个窗口，刷新名单。'],
     ['endpoint.idempotency_in_progress', 409, '不知道有没有做成。请再按一次，同样的内容不会做两遍。'],
   ])('says why %s', async (code, status, words) => {
@@ -166,5 +172,52 @@ describe('another role for a member', () => {
 
     const [first, second] = changes();
     expect(second.headers).toEqual(first.headers);
+  });
+});
+
+describe('a member out of use', () => {
+  beforeEach(() => {
+    caller.permissions = ['tenant:member:read', 'tenant:member:update-role', 'tenant:member:disable'];
+  });
+
+  it('is offered for everybody in use but an owner and oneself, and the way back for whoever is out of use', async () => {
+    members = [...members, { ...member('4', 'MEMBER'), status: 'DISABLED' }, { ...member('5', 'MEMBER'), status: 'REVOKED' }];
+    const changesOffered = () => lines().map((line) => line.split(' | ')[4]);
+    render(<TenantMemberPage />);
+    await screen.findByText('1@example.test');
+    expect(changesOffered()).toEqual(['', '改角色', '改角色停用', '改角色恢复', '改角色']);
+    cleanup();
+
+    caller.permissions = ['tenant:member:read', 'tenant:member:disable'];
+    render(<TenantMemberPage />);
+    await screen.findByText('1@example.test');
+    expect(changesOffered()).toEqual(['', '', '停用', '恢复', '']);
+  });
+
+  it('says what happens, does it once, and brings them back', async () => {
+    await openDialogFor(2, '停用');
+    expect(dialog().getByText(
+      '3@example.test 马上进不了这个租户，正在填、还没提交的内容会丢。已经做完的都留着，以后也可以恢复。')).toBeTruthy();
+    expect(changes()).toEqual([]);
+
+    pressInDialog('停用');
+
+    expect((await dialog().findByRole('alert')).textContent).toBe('3@example.test 已经停用，进不了这个租户了。');
+    expect(changes()).toEqual([{
+      url: '/tenant/members/3/status',
+      method: 'PUT',
+      data: { status: 'DISABLED' },
+      headers: { 'Idempotency-Key': expect.stringMatching(/^[0-9a-f]{32}$/) },
+    }]);
+    await waitFor(() => expect(lines()[2]).toContain('已停用'));
+
+    pressInDialog('关闭');
+    pressInRow(2, '恢复');
+    expect(dialog().getByText('3@example.test 又能进这个租户，角色还是成员。对方可能要重新登录。')).toBeTruthy();
+    pressInDialog('恢复');
+
+    expect((await dialog().findByRole('alert')).textContent).toBe('3@example.test 已经恢复，可以进来了。');
+    expect(changes()[1]).toMatchObject({ url: '/tenant/members/3/status', data: { status: 'ACTIVE' } });
+    await waitFor(() => expect(lines()[2]).toContain('使用中'));
   });
 });

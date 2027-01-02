@@ -44,6 +44,8 @@ import io.runtime.sdk.capability.TenantAccessCapability.TenantMembershipRecord;
  *       session ({@link ContextSwitchIntents}) and it is an active Actor context of the same
  *       identity (multi-tenant T-26, identity-auth {@code BRX-IA-FLOW-004}). Otherwise the login
  *       keeps its context and {@link ClientPolicyValidator} refuses the request.</li>
+ *   <li>A login ends at an authorization request when the context it is in, or keeps, is no active one
+ *       any more: its member or its tenant is out of use (multi-tenant §8.1).</li>
  *   <li>An authorization request of the platform console only knows the {@link PlatformLogin}, which
  *       it uses up. The staff login of the same browser neither helps nor changes.</li>
  * </ul>
@@ -98,7 +100,7 @@ public final class HostedLoginSessionFilter extends OncePerRequestFilter {
             if (ended(login)) {
                 endLoginSession(request, login);
             } else if (isAuthorizationRequest(request)) {
-                switchContextIfRequested(request, response, login);
+                enterTenant(request, response, login);
             }
         }
         chain.doFilter(request, response);
@@ -118,22 +120,38 @@ public final class HostedLoginSessionFilter extends OncePerRequestFilter {
         audit.info("event=identity.login_session.ended identity={}", login.getIdentityId());
     }
 
-    private void switchContextIfRequested(HttpServletRequest request, HttpServletResponse response,
-                                          HostedLoginAuthentication login) {
+    /**
+     * Lets the login into the tenant that the console asks for, or that it is in. When that one does not take it any
+     * more, the login is over: no token would be issued for it, and its person chooses among their tenants at the next.
+     */
+    private void enterTenant(HttpServletRequest request, HttpServletResponse response,
+                             HostedLoginAuthentication login) {
         String target = request.getParameter(CONTEXT_PARAMETER);
-        if (target == null || target.equals(login.getContextId())) {
+        if (target != null && !target.equals(login.getContextId()) && switched(target, request, response, login)) {
             return;
         }
-        Optional<Long> requestedTenant = intents.consume(login.getSid(), target);
-        boolean requestedByBff = requestedTenant.isPresent();
-        Optional<TenantMembershipRecord> membership = requestedTenant
-                .flatMap(tenantId -> tenants.findMembershipByContext(tenantId, target))
+        if (membership(login.getTenantId(), login.getContextId(), login).isEmpty()) {
+            endLoginSession(request, login);
+        }
+    }
+
+    private Optional<TenantMembershipRecord> membership(Long tenantId, String contextId,
+                                                        HostedLoginAuthentication login) {
+        return tenants.findMembershipByContext(tenantId, contextId)
                 .filter(record -> ACTIVE.equals(record.status()))
                 .filter(record -> login.getIdentityId().equals(record.identityId()));
+    }
+
+    private boolean switched(String target, HttpServletRequest request, HttpServletResponse response,
+                             HostedLoginAuthentication login) {
+        Optional<Long> requestedTenant = intents.consume(login.getSid(), target);
+        boolean requestedByBff = requestedTenant.isPresent();
+        Optional<TenantMembershipRecord> membership =
+                requestedTenant.flatMap(tenantId -> membership(tenantId, target, login));
         if (membership.isEmpty()) {
             audit.warn("event=identity.context.switch_denied identity={} requested_by_bff={}",
                     login.getIdentityId(), requestedByBff);
-            return;
+            return false;
         }
         HostedLoginAuthentication switched = login.withContext(membership.get().contextId(), membership.get().tenantId());
         SecurityContext context = holder.createEmptyContext();
@@ -142,6 +160,7 @@ public final class HostedLoginSessionFilter extends OncePerRequestFilter {
         repository.saveContext(context, request, response);
         audit.info("event=identity.context.switched identity={} tenant={}", login.getIdentityId(),
                 membership.get().tenantId());
+        return true;
     }
 
     static boolean isPlatformAuthorizationRequest(HttpServletRequest request) {

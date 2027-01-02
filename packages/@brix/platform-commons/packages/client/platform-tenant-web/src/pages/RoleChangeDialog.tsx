@@ -9,20 +9,9 @@ import { useState } from 'react';
 import { useUI } from '@brix-sdk/runtime-sdk-react';
 import { useRoleChange } from '../hooks/useTenantMembers';
 import { ChangeDialog } from '../internal/change-dialog';
-import { refusalText } from '../internal/failure-text';
+import { memberRefusal, nameOf } from '../internal/member-changes';
 import { ROLES, memberTypeLabel } from '../internal/member-labels';
 import type { TenantMemberDto } from '../types';
-
-const REFUSALS: Readonly<Record<string, string>> = {
-  'platform-tenant.owner_only': '对方现在是所有者，这里改不了所有者的角色。请关上这个窗口，刷新名单。',
-  'platform-tenant.member_not_found': '找不到这位成员了。请关上这个窗口，刷新名单。',
-};
-
-/** What somebody hears who changes their own role: the try before may have done it, and its answer got lost. */
-const REFUSALS_OF_ONESELF: Readonly<Record<string, string>> = {
-  ...REFUSALS,
-  'endpoint.permission_denied': '您的角色可能已经改了。请关上这个窗口，看看名单。',
-};
 
 const GIVEN = ['MEMBER', 'ADMIN'];
 
@@ -37,7 +26,7 @@ export function RoleChangeDialog({ member, onTried, onClose }: RoleChangeDialogP
   const { Select } = useUI();
   const { sending, failure, done, send } = useRoleChange();
   const [role, setRole] = useState(GIVEN.find((one) => one !== member.memberType) ?? 'MEMBER');
-  const who = member.self ? '您' : member.email ? `${member.email} ` : '这位成员';
+  const who = nameOf(member);
   // After a try nobody knows here which role they have: the server does, and it changes nothing when it is this one.
   const same = failure === null && role === member.memberType;
 
@@ -55,7 +44,7 @@ export function RoleChangeDialog({ member, onTried, onClose }: RoleChangeDialogP
         : `${who}现在是${memberTypeLabel(member.memberType)}。改了马上生效，对方不用重新登录。`}
       confirm="改角色"
       sending={sending}
-      refusal={refusalText(failure, member.self ? REFUSALS_OF_ONESELF : REFUSALS)}
+      refusal={memberRefusal(failure, member)}
       done={done && { title: '角色已经改了', said: `${who}现在是${memberTypeLabel(role)}。` }}
       onConfirm={() => void change()}
       onClose={onClose}

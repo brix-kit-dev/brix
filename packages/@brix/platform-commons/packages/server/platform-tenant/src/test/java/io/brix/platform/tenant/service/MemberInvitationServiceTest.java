@@ -84,9 +84,9 @@ class MemberInvitationServiceTest extends TenantDatabaseTest {
 
     private static final String PAGE = "https://id.example.test/auth/invitation";
     private static final long ACME = 1;
-    private static final StaffCaller OWNER = new StaffCaller(ACME, 101, true);
-    private static final StaffCaller ADMIN = new StaffCaller(ACME, 102, false);
-    private static final StaffCaller OTHER_OWNER = new StaffCaller(2, 201, true);
+    private static final StaffCaller OWNER = new StaffCaller(ACME, 101, TenantMemberType.OWNER, true);
+    private static final StaffCaller ADMIN = new StaffCaller(ACME, 102, TenantMemberType.ADMIN, false);
+    private static final StaffCaller OTHER_OWNER = new StaffCaller(2, 201, TenantMemberType.OWNER, true);
 
     @Autowired
     private TenantInvitationRepository invitations;

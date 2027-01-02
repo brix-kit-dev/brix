@@ -34,6 +34,6 @@ public enum MemberStatus {
     /** Out of use in this tenant; can be put back into use. */
     DISABLED,
 
-    /** Out of the tenant for good. Nothing sets it yet. */
+    /** Out of the tenant for good: nobody puts them back into use. Nothing sets it yet. */
     REVOKED
 }

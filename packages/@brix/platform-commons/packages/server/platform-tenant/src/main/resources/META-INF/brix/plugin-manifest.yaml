@@ -131,6 +131,36 @@ endpoints:
       idempotency:
         mode: required
         retentionPolicyRef: idempotency-24h
+    # The service refuses an owner here, too.
+    - endpointId: platform-tenant.members.change-status.v1
+      transport: http
+      method: PUT
+      path: /api/tenant/members/{memberId}/status
+      request:
+        schemaRef: brix://schemas/platform-tenant/change-member-status-request/1.0.0
+      response:
+        schemaRef: brix://schemas/platform-tenant/no-content/1.0.0
+        status: 204
+      handlerId: platform-tenant.members.change-status.v1
+      authentication:
+        mode: required
+        policyRef: tenant-actor
+        stepUp:
+          acr: brix:aal2
+          maxAgePolicyRef: staff-step-up
+      authorization:
+        permissions:
+          - tenant:member:disable
+        decision: all
+        resourcePolicyRef: granted-scope
+      tenantContext:
+        mode: required
+        sourcePolicyRef: authenticated-tenant
+      timeout:
+        policyRef: interactive-write
+      idempotency:
+        mode: required
+        retentionPolicyRef: idempotency-24h
     # The invitations of the caller's tenant that nobody has accepted yet. They belong to the list of its members, so
     # the same permission shows them; a MEMBER, who reads only its own record, has none to read.
     - endpointId: platform-tenant.member-invitations.list.v1

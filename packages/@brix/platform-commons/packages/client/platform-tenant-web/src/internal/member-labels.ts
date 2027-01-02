@@ -14,7 +14,7 @@ const TYPES: Readonly<Record<string, string>> = {
 /** What each role is for, from the one that may do least. */
 export const ROLES: Readonly<Record<string, string>> = {
   MEMBER: '能用日常功能；成员名单里只看得到自己。',
-  ADMIN: '还能看到全部成员，邀请管理员和成员，改他们的角色。',
+  ADMIN: '还能看到全部成员，邀请、停用管理员和成员，改他们的角色。',
   OWNER: '和您一样，什么都能做，包括邀请别的所有者。',
 };
 

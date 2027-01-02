@@ -14,8 +14,8 @@ import static io.brix.platform.tenant.endpoint.TestEndpointCalls.headers;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -28,6 +28,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 import io.brix.platform.tenant.PlatformTenantPlugin;
+import io.brix.platform.tenant.enums.MemberStatus;
 import io.brix.platform.tenant.enums.TenantMemberType;
 import io.brix.platform.tenant.service.StaffCaller;
 import io.brix.platform.tenant.service.TenantMemberService;
@@ -49,8 +50,9 @@ class MemberChangeEndpointsTest {
             EndpointResponse answer = changeRole(role, "9007199254740993", Map.of("role", "ADMIN"));
             assertEquals(204, answer.status(), role);
             assertNull(answer.body());
+            verify(members).changeRole(new StaffCaller(42, 7, TenantMemberType.valueOf(role), false), 9007199254740993L,
+                TenantMemberType.ADMIN);
         }
-        verify(members, times(2)).changeRole(new StaffCaller(42, 7, false), 9007199254740993L, TenantMemberType.ADMIN);
 
         for (String role : List.of("MEMBER", "CUSTOMER")) {
             assertRefused(EndpointAccessDeniedException.PERMISSION_DENIED, 403,
@@ -75,6 +77,37 @@ class MemberChangeEndpointsTest {
         verifyNoInteractions(members);
     }
 
+    @Test
+    void anOwnerAndAnAdministratorTakeAMemberOutOfUseAndPutThemBack() {
+        for (String role : List.of("OWNER", "ADMIN")) {
+            for (String status : List.of("DISABLED", "ACTIVE")) {
+                assertEquals(204, changeStatus(role, "8", Map.of("status", status)).status(), role);
+                verify(members).changeStatus(new StaffCaller(42, 7, TenantMemberType.valueOf(role), false), 8,
+                    MemberStatus.valueOf(status));
+            }
+            clearInvocations(members);
+        }
+        for (String role : List.of("MEMBER", "CUSTOMER")) {
+            assertRefused(EndpointAccessDeniedException.PERMISSION_DENIED, 403,
+                () -> changeStatus(role, "8", Map.of("status", "DISABLED")));
+        }
+        proved = Instant.now().minus(Duration.ofMinutes(16));
+        assertRefused(EndpointAccessDeniedException.STEP_UP_REQUIRED, 401,
+            () -> changeStatus("OWNER", "8", Map.of("status", "DISABLED")));
+        verifyNoMoreInteractions(members);
+    }
+
+    @Test
+    void nobodyGetsAnyOtherStatus() {
+        for (Map<String, Object> body : List.<Map<String, Object>>of(Map.of("status", "REVOKED"),
+                Map.of("status", "INVITED"), Map.of("status", "disabled"), Map.of(),
+                Map.of("status", "ACTIVE", "role", "ADMIN"))) {
+            assertThrows(EndpointRequestInvalidException.class, () -> changeStatus("OWNER", "8", body),
+                body.toString());
+        }
+        verifyNoInteractions(members);
+    }
+
     private void assertInvalid(String member, Map<String, Object> body) {
         assertThrows(EndpointRequestInvalidException.class, () -> changeRole("OWNER", member, body),
             member + " " + body);
@@ -83,6 +116,11 @@ class MemberChangeEndpointsTest {
     private EndpointResponse changeRole(String role, String member, Map<String, Object> body) {
         return declared(PlatformTenantPlugin.ENDPOINT_TENANT_MEMBER_ROLE, new ChangeMemberRoleHandler(members))
             .invoke("PUT", "/api/tenant/members/" + member + "/role", bodyOf(body), Map.of(), staff(role), NO_TRACE);
+    }
+
+    private EndpointResponse changeStatus(String role, String member, Map<String, Object> body) {
+        return declared(PlatformTenantPlugin.ENDPOINT_TENANT_MEMBER_STATUS, new ChangeMemberStatusHandler(members))
+            .invoke("PUT", "/api/tenant/members/" + member + "/status", bodyOf(body), Map.of(), staff(role), NO_TRACE);
     }
 
     private Map<String, List<String>> staff(String role) {

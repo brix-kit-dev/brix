@@ -38,6 +38,12 @@ export interface RoleChangeDto {
   readonly role: string;
 }
 
+/** A member out of use, DISABLED, or back in use, ACTIVE. */
+export interface StatusChangeDto {
+  readonly memberId: string;
+  readonly status: 'ACTIVE' | 'DISABLED';
+}
+
 /** An invitation that nobody has accepted yet. Its link is in the mail alone. */
 export interface MemberInvitationDto {
   readonly invitationId: string;

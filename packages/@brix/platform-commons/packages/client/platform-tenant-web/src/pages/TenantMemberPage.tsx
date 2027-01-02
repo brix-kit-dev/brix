@@ -22,12 +22,20 @@ import { InvitationChangeDialog } from './InvitationChangeDialog';
 import { InviteMemberDialog } from './InviteMemberDialog';
 import { MemberInvitationList } from './MemberInvitationList';
 import { RoleChangeDialog } from './RoleChangeDialog';
+import { StatusChangeDialog } from './StatusChangeDialog';
 
 /** The dialog that is open. */
 type Doing =
   | { readonly change: 'invite' }
   | { readonly change: 'resend' | 'revoke'; readonly invitation: MemberInvitationDto }
-  | { readonly change: 'role'; readonly member: TenantMemberDto };
+  | { readonly change: 'role'; readonly member: TenantMemberDto }
+  | { readonly change: 'status'; readonly member: TenantMemberDto; readonly status: 'ACTIVE' | 'DISABLED' };
+
+/** What somebody in use can become, and somebody out of use. Whoever has another status stays as they are. */
+const OTHER_STATUS: Readonly<Record<string, { readonly status: 'ACTIVE' | 'DISABLED'; readonly label: string }>> = {
+  ACTIVE: { status: 'DISABLED', label: '停用' },
+  DISABLED: { status: 'ACTIVE', label: '恢复' },
+};
 
 export function TenantMemberPage() {
   const { Alert, Button, Card, Pagination, Skeleton, Stack, Table, Tag, Typography } = useUI();
@@ -35,6 +43,7 @@ export function TenantMemberPage() {
   const mayInvite = hasPermission('tenant:member:invite');
   const mayAppointOwners = hasPermission('tenant:owner:transfer');
   const mayChangeRoles = hasPermission('tenant:member:update-role');
+  const mayDisable = hasPermission('tenant:member:disable');
   const { loading, render, goTo, refresh } = useTenantMembers();
   const invitations = useMemberInvitations(mayInvite);
   const [doing, setDoing] = useState<Doing | null>(null);
@@ -72,12 +81,29 @@ export function TenantMemberPage() {
       title: '加入日期',
       render: (_, member) => new Date(member.joinedAt).toLocaleDateString('zh-CN'),
     },
-    ...(mayChangeRoles ? [{
+    ...(mayChangeRoles || mayDisable ? [{
       key: 'changes',
       title: '操作',
-      render: (_: unknown, member: TenantMemberDto) => (member.memberType === 'OWNER' ? null : (
-        <Button variant="text" size="small" onClick={() => setDoing({ change: 'role', member })}>改角色</Button>
-      )),
+      render: (_: unknown, member: TenantMemberDto) => {
+        // Whoever is signed in can step down, but not lock themselves out.
+        const other = mayDisable && !member.self ? OTHER_STATUS[member.status] : undefined;
+        return member.memberType === 'OWNER' ? null : (
+          <span style={{ whiteSpace: 'nowrap' }}>
+            {mayChangeRoles ? (
+              <Button variant="text" size="small" onClick={() => setDoing({ change: 'role', member })}>改角色</Button>
+            ) : null}
+            {other ? (
+              <Button
+                variant="text"
+                size="small"
+                onClick={() => setDoing({ change: 'status', member, status: other.status })}
+              >
+                {other.label}
+              </Button>
+            ) : null}
+          </span>
+        );
+      },
     }] : []),
   ];
 
@@ -136,6 +162,14 @@ export function TenantMemberPage() {
       ) : null}
       {doing?.change === 'role' ? (
         <RoleChangeDialog member={doing.member} onTried={() => void refresh()} onClose={() => setDoing(null)} />
+      ) : null}
+      {doing?.change === 'status' ? (
+        <StatusChangeDialog
+          member={doing.member}
+          status={doing.status}
+          onTried={() => void refresh()}
+          onClose={() => setDoing(null)}
+        />
       ) : null}
       {doing?.change === 'resend' || doing?.change === 'revoke' ? (
         <InvitationChangeDialog

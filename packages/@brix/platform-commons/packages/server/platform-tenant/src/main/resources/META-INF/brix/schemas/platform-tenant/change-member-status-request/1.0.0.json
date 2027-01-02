@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-tenant/change-member-status-request/1.0.0",
+  "title": "A member of the caller's tenant out of use, or back in use",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["memberId", "status"],
+  "properties": {
+    "memberId": { "type": "integer", "minimum": 1 },
+    "status": {
+      "enum": ["ACTIVE", "DISABLED"],
+      "description": "DISABLED keeps them out from their next call on; ACTIVE lets them in again."
+    }
+  }
+}

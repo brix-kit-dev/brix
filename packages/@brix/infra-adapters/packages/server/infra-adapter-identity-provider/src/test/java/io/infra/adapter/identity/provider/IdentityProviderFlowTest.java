@@ -102,6 +102,7 @@ class IdentityProviderFlowTest {
     @BeforeEach
     void reset() {
         tenants.active = true;
+        tenants.outOfUse.clear();
         tenants.invitationAccepted = false;
         tenants.invitationKind = InvitationKind.FIRST_OWNER;
         tenants.discoveries.clear();
@@ -316,6 +317,85 @@ class IdentityProviderFlowTest {
         sessions.save(sessionId, expire(sessions.find(sessionId).orElseThrow()));
         assertThat(apiClaims(browser.get(ISSUER + "/api/test/whoami"))).isEmpty();
         assertThat(sessions.find(sessionId)).isEmpty();
+    }
+
+    /** Multi-tenant §8.1: whoever is taken out of use, or whose tenant is, is out at once, and gets into another one. */
+    @Test
+    void whoIsOutOfATenantSignsInToAnotherOne() {
+        Browser browser = loggedInAs(TestCapabilities.MULTI_EMAIL, "Clinic");
+        String sessionId = browser.cookies.get(BffCookies.SESSION);
+        tenants.outOfUse.add(TestCapabilities.MULTI_CONTEXT_A);
+
+        assertThat(browser.get(ISSUER + "/bff/session").json().get("authenticated").asBoolean()).isFalse();
+        tenants.outOfUse.clear();
+
+        assertThat(sessions.find(sessionId)).isEmpty();
+        Browser.Response again = browser.get(browser.get(ISSUER + "/bff/login").location(), "Accept", "text/html");
+        assertThat(again.location()).as("the login behind it is over, too, also when they are back by now")
+                .isEqualTo(ISSUER + "/auth/login");
+        tenants.outOfUse.add(TestCapabilities.MULTI_CONTEXT_A);
+        String continueUrl = completeHostedLogin(browser, TestCapabilities.MULTI_EMAIL, TestCapabilities.STAFF_PASSWORD);
+        browser.get(browser.get(continueUrl, "Accept", "text/html").location());
+        JsonNode session = browser.get(ISSUER + "/bff/session").json();
+        assertThat(session.at("/context/contextId").asString()).isEqualTo(TestCapabilities.MULTI_CONTEXT_B);
+    }
+
+    /** Their console is closed, and the browser still has the login: it does not lead to the same refusal for ever. */
+    @Test
+    void aLoginIntoATenantThatTakesItNoMoreIsOver() {
+        Browser browser = loggedIn();
+        browser.cookies.remove(BffCookies.SESSION);
+        tenants.active = false;
+
+        Browser.Response again = browser.get(browser.get(ISSUER + "/bff/login").location(), "Accept", "text/html");
+        assertThat(again.location()).isEqualTo(ISSUER + "/auth/login");
+        String csrf = startHostedLogin(browser);
+        identify(browser, csrf, TestCapabilities.STAFF_EMAIL);
+        password(browser, csrf, TestCapabilities.STAFF_PASSWORD);
+        assertThat(browser.post(ISSUER + "/auth/api/totp", "{\"code\":\"" + CODES.incrementAndGet() + "\"}",
+                "X-CSRF-TOKEN", csrf).json().get("step").asString()).isEqualTo("no-tenant");
+
+        tenants.active = true;
+        Browser.Response back = browser.get(ISSUER + "/auth/api/state");
+        assertThat(select(browser, csrf, ticketFor(back, "Clinic")).json().get("step").asString())
+                .as("a reload finds the tenant that takes them again").isEqualTo("done");
+    }
+
+    @Test
+    void whoChoosesATenantWhenNoneTakesThemAnyMoreIsToldSo() {
+        Browser browser = new Browser();
+        String csrf = startHostedLogin(browser);
+        identify(browser, csrf, TestCapabilities.MULTI_EMAIL);
+        password(browser, csrf, TestCapabilities.STAFF_PASSWORD);
+        Browser.Response choice = browser.post(ISSUER + "/auth/api/totp",
+                "{\"code\":\"" + CODES.incrementAndGet() + "\"}", "X-CSRF-TOKEN", csrf);
+        tenants.outOfUse.addAll(List.of(TestCapabilities.MULTI_CONTEXT_A, TestCapabilities.MULTI_CONTEXT_B));
+
+        assertThat(select(browser, csrf, ticketFor(choice, "Clinic")).status()).isEqualTo(401);
+        assertThat(browser.get(ISSUER + "/auth/api/state").json().get("step").asString()).isEqualTo("no-tenant");
+    }
+
+    /** They are on their way into another tenant when the one that they are in puts them out, and then both do. */
+    @Test
+    void aSwitchGoesOnAsLongAsTheTenantAheadTakesThem() {
+        Browser browser = loggedInAs(TestCapabilities.MULTI_EMAIL, "Clinic");
+        String toTheHospital = switchTo(browser, TestCapabilities.MULTI_CONTEXT_B);
+        tenants.outOfUse.add(TestCapabilities.MULTI_CONTEXT_A);
+
+        browser.get(browser.get(toTheHospital, "Accept", "text/html").location());
+
+        assertThat(browser.get(ISSUER + "/bff/session").json().at("/context/contextId").asString())
+                .isEqualTo(TestCapabilities.MULTI_CONTEXT_B);
+        tenants.outOfUse.clear();
+        String back = switchTo(browser, TestCapabilities.MULTI_CONTEXT_A);
+        tenants.outOfUse.addAll(List.of(TestCapabilities.MULTI_CONTEXT_A, TestCapabilities.MULTI_CONTEXT_B));
+        assertThat(browser.get(back, "Accept", "text/html").location()).startsWith(ISSUER).contains("login_required");
+    }
+
+    private static String switchTo(Browser browser, String contextId) {
+        return browser.post(ISSUER + "/bff/switch", "{\"contextId\":\"" + contextId + "\"}",
+                "X-Brix-CSRF", browser.get(ISSUER + "/bff/session").json().get("csrfToken").asString())
+                .json().get("redirect").asString();
     }
 
     @Test

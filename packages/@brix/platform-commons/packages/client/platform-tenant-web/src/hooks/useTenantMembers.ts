@@ -7,7 +7,7 @@ import { useMemo } from 'react';
 import { useHttp } from '@brix-sdk/runtime-sdk-react';
 import type { HttpCapability } from '@brix-sdk/runtime-sdk-api-web';
 import { createTenantMemberRepository } from '../repositories/TenantMemberRepository';
-import type { RoleChangeDto, TenantMemberPageDto } from '../types';
+import type { RoleChangeDto, StatusChangeDto, TenantMemberPageDto } from '../types';
 import { useKeyedWrite, type KeyedWrite } from './useKeyedWrite';
 import { usePagedList, type PagedList } from './usePagedList';
 
@@ -24,4 +24,8 @@ export function useTenantMembers(): PagedList<TenantMemberPageDto> {
 
 export function useRoleChange(): KeyedWrite<RoleChangeDto, void> {
   return useKeyedWrite(useMemberRepository().changeRole);
+}
+
+export function useStatusChange(): KeyedWrite<StatusChangeDto, void> {
+  return useKeyedWrite(useMemberRepository().changeStatus);
 }

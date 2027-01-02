@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -176,9 +177,12 @@ public class HostedLoginController {
                     continueUrl(request, response, properties.getTenantConsole().getAppPath()), null, null);
         }
         Optional<LoginTransaction> tx = transaction(request);
-        if (tx.isPresent() && STEP_SELECT_TENANT.equals(tx.get().step())) {
-            // A reload gets fresh tickets; the earlier ones stop working.
-            return new LoginStep(STEP_SELECT_TENANT, csrf(request), null, null, options(tx.get(), request));
+        if (tx.isPresent() && Set.of(STEP_SELECT_TENANT, STEP_NO_TENANT).contains(tx.get().step())) {
+            // A reload gets fresh tickets, and the earlier ones stop working. Somebody may have been put out of a tenant
+            // or back into one since.
+            List<ContextOption> options = options(tx.get(), activeMemberships(tx.get().identityId(), request), request);
+            return options.isEmpty() ? new LoginStep(STEP_NO_TENANT, csrf(request), null, null, null)
+                    : new LoginStep(STEP_SELECT_TENANT, csrf(request), null, null, options);
         }
         return new LoginStep(tx.map(LoginTransaction::step).orElse(STEP_IDENTIFY), csrf(request), null, null, null);
     }
@@ -458,14 +462,11 @@ public class HostedLoginController {
         if (memberships.size() == 1) {
             return ResponseEntity.ok(complete(tx, identity, memberships.get(0), request, response));
         }
-        if (memberships.isEmpty()) {
-            tx.step(STEP_NO_TENANT);
-            request.getSession().setAttribute(TRANSACTION, tx);
+        List<ContextOption> options = options(tx, memberships, request);
+        if (options.isEmpty()) {
             audit.info("event=identity.login.no_context identity={}", identity.id());
             return reply(HttpStatus.OK, STEP_NO_TENANT, null);
         }
-        tx.step(STEP_SELECT_TENANT);
-        List<ContextOption> options = options(tx, request);
         return ResponseEntity.ok(new LoginStep(STEP_SELECT_TENANT, null, null, null, options));
     }
 
@@ -575,11 +576,16 @@ public class HostedLoginController {
                 .toList();
     }
 
-    /** Fresh one-time tickets for every active Actor context; no stable contextId leaves the server. */
-    private List<ContextOption> options(LoginTransaction tx, HttpServletRequest request) {
+    /**
+     * Fresh one-time tickets for every active Actor context; no stable contextId leaves the server. The login waits at
+     * the choice, or at the step that says that there is none.
+     */
+    private List<ContextOption> options(LoginTransaction tx, List<TenantMembershipRecord> memberships,
+                                        HttpServletRequest request) {
         tx.nextTicketGeneration();
+        tx.step(memberships.isEmpty() ? STEP_NO_TENANT : STEP_SELECT_TENANT);
         request.getSession().setAttribute(TRANSACTION, tx);
-        return activeMemberships(tx.identityId(), request).stream()
+        return memberships.stream()
                 .map(membership -> new ContextOption(tickets.issue(tx, membership.contextId(), membership.tenantId()),
                         membership.tenantName(), membership.tenantCode(), membership.memberType()))
                 .toList();

@@ -1,5 +1,6 @@
 schema platform-tenant/accept-first-owner-invitation-request 1.0.0 sha256:805954e5db616559fadc4443ac785a75e1dff6bba5db2d3171dc0ad295657f59
 schema platform-tenant/change-member-role-request 1.0.0 sha256:daede74e887919ada124c39a206c978a89d3d5e13960ac603c689e4a447b4ca0
+schema platform-tenant/change-member-status-request 1.0.0 sha256:117372f84e764e6b9d7d47464e4a6f30f0877c14d0c2219c5d38aef0fed2aa43
 schema platform-tenant/first-owner-acceptance 1.0.0 sha256:97bbc1489ab52ea4cb37333da5254edc4a4a991d70e1d7e1c998b49cb81decf1
 schema platform-tenant/invite-member-request 1.0.0 sha256:87fe76df3c6054d0839f5a6deaf2f286718394c6adc145d062f4e8af92c39271
 schema platform-tenant/member-invitation 1.0.0 sha256:11b83d514ddb4b89b4164ba36e0e3d52e8569398c856248bfcc5744dd5948ba9

@@ -6,6 +6,7 @@
  */
 package io.brix.platform.tenant.service;
 
+import io.brix.platform.tenant.enums.MemberStatus;
 import io.brix.platform.tenant.enums.TenantMemberType;
 import io.runtime.sdk.page.Page;
 import io.runtime.sdk.page.PageRequest;
@@ -42,4 +43,14 @@ public interface TenantMemberService {
      * @param role what they become
      */
     void changeRole(StaffCaller caller, long memberId, TenantMemberType role);
+
+    /**
+     * Takes a member out of use, which keeps them out of the tenant from their next call on, or puts one back into use
+     * with the role that they had. Somebody whose status it is already keeps everything as it is.
+     *
+     * @param caller who does it; only somebody who may appoint owners does it to one
+     * @param memberId a member of the caller's tenant who is in use or out of use
+     * @param status {@code DISABLED} or {@code ACTIVE}
+     */
+    void changeStatus(StaffCaller caller, long memberId, MemberStatus status);
 }

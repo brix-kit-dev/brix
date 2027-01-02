@@ -8,6 +8,7 @@ package io.brix.platform.tenant.service;
 
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -16,6 +17,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import io.brix.platform.tenant.core.IdGenerator;
 import io.brix.platform.tenant.entity.TenantMember;
+import io.brix.platform.tenant.enums.MemberStatus;
 import io.brix.platform.tenant.enums.TenantMemberType;
 import io.brix.platform.tenant.repository.TenantAuditLogRepository;
 import io.brix.platform.tenant.repository.TenantMemberRepository;
@@ -33,6 +35,9 @@ import io.runtime.sdk.plugin.AccessScope;
     description = "The members of a tenant, for platform-tenant's own endpoints"
 )
 public class TenantMemberServiceImpl implements TenantMemberService {
+
+    /** A member goes back and forth between these. Whoever is not in yet, or out for good, has another one. */
+    private static final Set<MemberStatus> SWITCHED = Set.of(MemberStatus.ACTIVE, MemberStatus.DISABLED);
 
     private final TenantMemberRepository members;
     private final TenantStaffAudit audit;
@@ -65,17 +70,53 @@ public class TenantMemberServiceImpl implements TenantMemberService {
 
     @Override
     public void changeRole(StaffCaller caller, long memberId, TenantMemberType role) {
-        TenantMember member = members.findByIdForUpdate(caller.tenantId(), memberId)
-            .orElseThrow(() -> new TenantMemberException(Code.MEMBER_NOT_FOUND));
-        TenantMemberType former = member.getMemberType();
-        if ((former.isOwner() || role.isOwner()) && !caller.mayAppointOwners()) {
+        TenantMember member = toChange(caller, memberId);
+        if (role.isOwner() && !caller.mayAppointOwners()) {
             throw new TenantMemberException(Code.OWNER_ONLY);
         }
+        TenantMemberType former = member.getMemberType();
         if (role == former) {
             return;
         }
         member.changeRole(role);
         members.save(member);
         audit.record(caller.memberId(), "MEMBER_ROLE_CHANGED", member, Map.of("from", former, "to", role));
+    }
+
+    @Override
+    public void changeStatus(StaffCaller caller, long memberId, MemberStatus status) {
+        if (!SWITCHED.contains(status)) {
+            throw new IllegalArgumentException("nobody becomes " + status + " here");
+        }
+        TenantMember member = toChange(caller, memberId);
+        if (!SWITCHED.contains(member.getStatus())) {
+            throw new TenantMemberException(Code.MEMBER_NOT_FOUND);
+        }
+        if (status == member.getStatus()) {
+            return;
+        }
+        member.changeStatus(status);
+        members.save(member);
+        audit.record(caller.memberId(), status == MemberStatus.ACTIVE ? "MEMBER_ENABLED" : "MEMBER_DISABLED", member,
+            Map.of());
+    }
+
+    /**
+     * The member to change, locked until the transaction ends. Only somebody who may appoint owners changes one.
+     *
+     * <p>The runtime has let the caller in before, and the call may have waited for the row while the caller was put
+     * down or out of use. So who they are is looked up again, or they could undo just that.</p>
+     */
+    private TenantMember toChange(StaffCaller caller, long memberId) {
+        TenantMember member = members.findByIdForUpdate(caller.tenantId(), memberId)
+            .orElseThrow(() -> new TenantMemberException(Code.MEMBER_NOT_FOUND));
+        if (!members.existsByTenantIdAndIdAndMemberTypeAndStatus(
+                caller.tenantId(), caller.memberId(), caller.role(), MemberStatus.ACTIVE)) {
+            throw new TenantMemberException(Code.CALLER_CHANGED);
+        }
+        if (member.isOwner() && !caller.mayAppointOwners()) {
+            throw new TenantMemberException(Code.OWNER_ONLY);
+        }
+        return member;
     }
 }

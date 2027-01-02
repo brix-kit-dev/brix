@@ -261,6 +261,17 @@ public class TenantMember implements Persistable<Long> {
         this.authzVersion++;
     }
 
+    /**
+     * Takes this member out of use, or puts them back into use. Only an active member gets in, and the authorization
+     * version refuses every access token that was issued before, also once they are back (multi-tenant §8.2).
+     *
+     * @param next the new status
+     */
+    public void changeStatus(MemberStatus next) {
+        this.status = Objects.requireNonNull(next, "next must not be null");
+        this.authzVersion++;
+    }
+
     // ========================================================================
     // Getters and Setters
     // ========================================================================

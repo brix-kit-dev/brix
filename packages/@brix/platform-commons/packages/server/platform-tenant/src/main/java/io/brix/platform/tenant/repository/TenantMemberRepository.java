@@ -27,6 +27,8 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import io.brix.platform.tenant.entity.TenantMember;
+import io.brix.platform.tenant.enums.MemberStatus;
+import io.brix.platform.tenant.enums.TenantMemberType;
 import jakarta.persistence.LockModeType;
 
 /**
@@ -85,6 +87,10 @@ public interface TenantMemberRepository extends JpaRepository<TenantMember, Long
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT tm FROM TenantMember tm WHERE tm.id = :id AND tm.tenantId = :tenantId")
     Optional<TenantMember> findByIdForUpdate(@Param("tenantId") Long tenantId, @Param("id") Long id);
+
+    /** Whether this member has this role and this status now, as the database has it. */
+    boolean existsByTenantIdAndIdAndMemberTypeAndStatus(
+        Long tenantId, Long id, TenantMemberType memberType, MemberStatus status);
 
     /** One page of a tenant's members, whatever their status. */
     Page<TenantMember> findByTenantId(Long tenantId, Pageable page);

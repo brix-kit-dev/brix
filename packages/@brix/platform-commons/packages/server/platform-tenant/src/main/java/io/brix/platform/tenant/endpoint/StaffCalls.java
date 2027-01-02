@@ -7,6 +7,7 @@
 package io.brix.platform.tenant.endpoint;
 
 import io.brix.platform.tenant.endpoint.PlatformTenantEndpointException.Code;
+import io.brix.platform.tenant.enums.TenantMemberType;
 import io.brix.platform.tenant.service.StaffCaller;
 import io.runtime.sdk.plugin.AccessDecision;
 import io.runtime.sdk.plugin.AccessScope;
@@ -24,6 +25,7 @@ final class StaffCalls {
         return new StaffCaller(
             Long.parseLong(invocation.scope().tenantId().orElseThrow()),
             Long.parseLong(access.tenantRefId().orElseThrow()),
+            TenantMemberType.valueOf(access.tenantRoleType().orElseThrow()),
             holdsForTheTenant(access, "tenant:owner:transfer"));
     }
 

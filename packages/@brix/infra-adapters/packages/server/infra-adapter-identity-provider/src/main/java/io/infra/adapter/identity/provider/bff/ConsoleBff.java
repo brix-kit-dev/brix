@@ -241,6 +241,11 @@ public final class ConsoleBff {
         return id.flatMap(value -> refresher.currentTokens(value, stored));
     }
 
+    /** Ends the browser's session, its refresh token and the login session behind it. */
+    void end(BffSession session, HttpServletRequest request) {
+        BffCookies.read(request, sessionCookie()).ifPresent(id -> end(id, session));
+    }
+
     /** Ends a session, its refresh token and the login session behind it. */
     private void end(String id, BffSession session) {
         // The login first: no refresh token of it works then, whatever fails after this.

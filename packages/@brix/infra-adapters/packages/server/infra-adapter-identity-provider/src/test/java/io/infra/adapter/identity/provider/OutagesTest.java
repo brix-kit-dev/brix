@@ -108,8 +108,14 @@ class OutagesTest {
         assertThat(output).contains("event=identity.request_failed method=GET path=/bff/session")
                 .contains("The tenants do not answer for now");
 
+        String way = browser.get(ISSUER + "/bff/login").location();
+        assertThat(browser.get(way, "Accept", "text/html").location())
+                .isEqualTo(ISSUER + "/auth/error?reason=temporarily_unavailable");
+
         tenants.unavailable = false;
         assertThat(browser.get(ISSUER + "/bff/session").json().get("authenticated").asBoolean()).isTrue();
+        assertThat(browser.get(browser.get(ISSUER + "/bff/login").location(), "Accept", "text/html").location())
+                .as("the login is the one that it was").startsWith(ISSUER + "/bff/callback?code=");
     }
 
     /** The code is used up, the step is not: the next code finishes the login. */

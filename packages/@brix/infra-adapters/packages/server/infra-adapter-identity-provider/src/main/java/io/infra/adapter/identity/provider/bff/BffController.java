@@ -45,7 +45,7 @@ import io.runtime.sdk.capability.TenantAccessCapability.TenantMembershipRecord;
  *   <li>{@code GET /bff/callback} finishes it and opens the session;</li>
  *   <li>{@code GET /bff/session} describes the session: identity, context, the identity's other
  *       Actor contexts, effective permissions, authentication. Somebody whose role has changed gets the tokens of the
- *       new one here (multi-tenant §8.2);</li>
+ *       new one here (multi-tenant §8.2), and the session of somebody who is in that tenant no more ends;</li>
  *   <li>{@code POST /bff/switch} re-authorizes silently ({@code prompt=none}) for another Actor
  *       context of the same identity (identity-auth {@code BRX-IA-FLOW-004}, multi-tenant T-26);</li>
  *   <li>{@code POST /bff/logout} ends the BFF session, revokes the refresh token and ends the
@@ -155,21 +155,26 @@ public class BffController {
         List<TenantMembershipRecord> memberships = activeMemberships(found.get().subject(), request);
         Optional<TenantMembershipRecord> here =
                 memberships.stream().filter(membership -> membership.contextId().equals(contextId)).findFirst();
-        if (here.isPresent()) {
-            // Whoever has another role since is refused with the token that they have; a new one has the new role.
-            found = bff.renewedUnless(held -> versionIn(held.accessToken()) >= here.get().authzVersion(), found.get(),
-                    request);
-            if (found.isEmpty()) {
-                return Map.of("authenticated", false);
-            }
+        if (here.isEmpty()) {
+            // They or their tenant are out of use. At the next login they choose among the tenants that are left.
+            bff.end(found.get(), request);
+            audit.info("event=identity.bff.context_over identity={} tenant={}", found.get().subject(),
+                    found.get().tenantId());
+            return Map.of("authenticated", false);
+        }
+        // Whoever has another role since is refused with the token that they have; a new one has the new role.
+        found = bff.renewedUnless(held -> versionIn(held.accessToken()) >= here.get().authzVersion(), found.get(),
+                request);
+        if (found.isEmpty()) {
+            return Map.of("authenticated", false);
         }
         BffSession session = found.get();
         Map<String, Object> context = new LinkedHashMap<>();
         context.put("kind", session.contextKind());
         context.put("tenantId", session.tenantId());
-        context.put("tenantName", here.map(TenantMembershipRecord::tenantName).orElse(session.tenantName()));
+        context.put("tenantName", here.get().tenantName());
         context.put("contextId", session.contextId());
-        context.put("memberType", here.map(TenantMembershipRecord::memberType).orElse(session.memberType()));
+        context.put("memberType", here.get().memberType());
         Map<String, Object> body = ConsoleBff.describe(session, context, effectivePermissions(session));
         body.put("contexts", memberships.stream().map(membership -> {
             Map<String, Object> option = new LinkedHashMap<>();

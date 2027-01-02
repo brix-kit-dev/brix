@@ -74,7 +74,7 @@ class MemberInvitationEndpointsTest {
     @Test
     void anOwnerAndAnAdministratorInviteAndOnlyTheOwnerMayAppointOwners() {
         Map.of("OWNER", true, "ADMIN", false).forEach((role, mayAppointOwners) -> {
-            StaffCaller caller = new StaffCaller(42, 7, mayAppointOwners);
+            StaffCaller caller = new StaffCaller(42, 7, TenantMemberType.valueOf(role), mayAppointOwners);
             when(invitations.invite(caller, "new@example.test", TenantMemberType.ADMIN)).thenReturn(INVITATION);
             when(invitations.resend(caller, 5)).thenReturn(INVITATION);
 
@@ -128,7 +128,7 @@ class MemberInvitationEndpointsTest {
 
         new RevokeMemberInvitationHandler(invitations).handle(call(new MemberInvitationRequest(5),
             Map.of("tenant:member:invite", AccessScope.TENANT, "tenant:owner:transfer", AccessScope.SELF)));
-        verify(invitations).revoke(new StaffCaller(42, 7, false), 5);
+        verify(invitations).revoke(new StaffCaller(42, 7, TenantMemberType.OWNER, false), 5);
     }
 
     private static <I> void assertNoRightToInvite(

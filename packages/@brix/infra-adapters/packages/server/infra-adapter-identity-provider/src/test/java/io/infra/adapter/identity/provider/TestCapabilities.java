@@ -838,6 +838,8 @@ class TestCapabilities {
 
         /** Switches the single-tenant staff membership off. */
         volatile boolean active = true;
+        /** The contexts whose members are out of use, or their tenants. */
+        final Set<String> outOfUse = ConcurrentHashMap.newKeySet();
         /** The role of that membership, and how often it has changed. */
         volatile String staffRole = "MEMBER";
         volatile long staffVersion = 3L;
@@ -880,6 +882,7 @@ class TestCapabilities {
                         invitationKind == InvitationKind.MEMBER ? "MEMBER" : "OWNER", "ACTIVE", Instant.now(),
                         NEW_TENANT_CONTEXT, 1L));
             }
+            records.removeIf(record -> outOfUse.contains(record.contextId()));
             return records;
         }
 
