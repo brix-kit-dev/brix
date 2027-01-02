@@ -45,12 +45,10 @@ import type {
   HttpCapability,
   HttpRequestConfig,
   HttpResponse,
-  EventBusCapability,
 } from '@brix-sdk/runtime-sdk-api-web';
 import { withRetry, type RetryOptions, DEFAULT_RETRY_OPTIONS } from './retry';
 import { SimpleCache, generateCacheKey, type CacheOptions, DEFAULT_CACHE_OPTIONS } from './cache';
 import { HttpError, HttpErrorCode, type HttpResponseInterceptor, type RequestConfig } from './interface';
-import { createErrorEventInterceptor } from './interceptors/error';
 
 /**
  * Request Interceptor
@@ -143,16 +141,6 @@ export interface HttpCapabilityImplOptions {
    * @default 'X-Brix-CSRF'
    */
   csrfHeaderName?: string;
-
-  /**
-   * Optional EventBus capability for emitting `system.http.error` events on
-   * failed responses (Frontend Stability Reform Plan v1.0 — C-2).
-   *
-   * <p>When supplied, the constructor automatically registers a built-in
-   * response interceptor that classifies errors and publishes structured
-   * payloads to subscribers (e.g. a toaster). Omit to opt out.</p>
-   */
-  eventBus?: EventBusCapability;
 }
 
 /**
@@ -262,13 +250,6 @@ export class HttpCapabilityImpl implements HttpCapability {
     this.authTokenProvider = options.authTokenProvider;
     this.csrfTokenProvider = options.csrfTokenProvider;
     this.csrfHeaderName = options.csrfHeaderName ?? 'X-Brix-CSRF';
-
-    // Auto-register error-event interceptor when an EventBus is provided.
-    // Layer 2C wiring: keeps subscribers (e.g. a toaster) decoupled
-    // from individual call sites. See C-2 in the stability reform plan.
-    if (options.eventBus) {
-      this.addResponseInterceptor(createErrorEventInterceptor(options.eventBus));
-    }
   }
 
   /**

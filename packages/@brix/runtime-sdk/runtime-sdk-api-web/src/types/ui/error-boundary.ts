@@ -68,8 +68,7 @@ export interface ErrorBoundaryFallbackProps {
  * A class-component-based React error boundary with a pluggable fallback.
  * Catches synchronous render-time errors thrown by descendants. Asynchronous
  * errors (Promise rejections, event handlers, setTimeout callbacks) are NOT
- * caught — those must be reported through the `HttpCapability` error interceptor
- * or the `EventBus` `system.error` channel.
+ * caught: handle those where they happen.
  *
  * @example
  * ```tsx

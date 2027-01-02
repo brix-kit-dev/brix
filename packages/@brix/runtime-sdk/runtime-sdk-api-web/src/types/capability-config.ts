@@ -30,7 +30,7 @@
  *   platform-auth-web (Layer 2C) → import type from runtime-sdk-api-web (Layer 2A) // correct
  *
  * [Design Decisions]
- * - Interfaces that referenced implementation-layer classes (RouterService, EventRouter,
+ * - Interfaces that referenced implementation-layer classes (RouterService, PageRegistry,
  *   etc.) are rewritten to use generic object shapes or callback
  *   signatures so they remain free of implementation-layer imports.
  * - Interfaces that already used pure callback/value types (AuthCapabilityConfig,
@@ -58,11 +58,7 @@ import type {
   CurrentTenantAccessContext,
   TenantInfo,
 } from './tenant';
-import type {
-  BackpressureConfig,
-  GovernedEvent,
-  Unsubscribe,
-} from './event';
+import type { Unsubscribe } from './event';
 import type {
   LanguageBundle,
   LanguageInfo,
@@ -287,98 +283,6 @@ export interface I18nCapabilityConfig {
   initialBundles?: LanguageBundle[];
   /** Shared i18n store instance (optional, for store sharing between capabilities) */
   i18nStore?: unknown;
-}
-
-// ============================================================================
-// EventBus Capability Config
-// ============================================================================
-
-/**
- * Abstract event router interface for event bus config.
- *
- * Defines the event routing contract that an implementation of EventBusCapability needs (Brix has none today).
- *
- * @since 3.2.0
- */
-export interface EventRouterLike {
-  /** Publish an event to subscribers */
-  publish<T = unknown>(event: GovernedEvent<T>): void;
-  /** Subscribe to events of a specific type */
-  subscribe<T = unknown>(
-    eventType: string,
-    handler: (event: GovernedEvent<T>) => void,
-    pluginId?: string,
-    once?: boolean
-  ): Unsubscribe;
-  /** Get the number of subscribers for an event type */
-  getSubscriberCount(eventType: string): number;
-}
-
-/**
- * Abstract event logger interface for event bus config.
- *
- * @since 3.2.0
- */
-export interface EventLoggerLike {
-  /** Log an event with action context */
-  log(event: GovernedEvent, action: string, receiverCount?: number): void;
-  /** Get recent events */
-  getRecentEvents(limit?: number): Array<{ event: GovernedEvent }>;
-  /** Get events by type */
-  getByType(eventType: string, limit?: number): Array<{ event: GovernedEvent }>;
-}
-
-/**
- * Abstract observability interface for event bus tracing.
- *
- * <p>Mirrors the backend {@code ObservabilityCapability} pattern.
- * Host injects the concrete implementation (e.g., OpenTelemetry-based)
- * while an implementation of EventBusCapability only depends on this abstract interface.</p>
- *
- * @since 3.2.0
- */
-export interface ObservabilityLike {
-  /** Trace an event with structured attributes */
-  traceEvent(name: string, attributes: Record<string, string | number | boolean>): void;
-}
-
-/**
- * Configuration for an implementation of EventBusCapability.
- *
- * Uses abstract interfaces (EventRouterLike, EventLoggerLike) instead of
- * concrete classes from the implementation layer.
- *
- * @example
- * ```typescript
- * const eventBusCapability = new MyEventBusCapability({
- *   eventRouter: globalEventRouter,
- *   eventLogger: eventLogger,
- *   pluginId: 'booking',
- * });
- * ```
- * @since 3.2.0
- */
-export interface EventBusCapabilityConfig {
-  /** Event router instance */
-  eventRouter: EventRouterLike;
-  /** Event logger instance */
-  eventLogger: EventLoggerLike;
-  /** Current plugin ID */
-  pluginId: string;
-  /** Trace ID generator */
-  traceIdGenerator?: () => string;
-  /** Tenant ID provider */
-  tenantIdProvider?: () => string;
-  /** Backpressure configuration */
-  backpressure?: BackpressureConfig;
-  /** Warning callback for backpressure threshold breach */
-  onBackpressureWarning?: (eventType: string, queueDepth: number, threshold: number) => void;
-  /**
-   * Optional observability integration for event tracing.
-   * When provided, emit/on operations record structured trace events.
-   * @since 3.2.0
-   */
-  observability?: ObservabilityLike;
 }
 
 // ============================================================================

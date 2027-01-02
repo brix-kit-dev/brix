@@ -520,8 +520,8 @@ export interface UIAdapter {
    * plugins (R-3) cannot bypass the global error envelope by importing their
    * own boundary implementation from a UI library.
    *
-   * Catches synchronous render-time errors only. Asynchronous failures must
-   * be reported through `HttpCapability` interceptors or the `EventBus`.
+   * Catches synchronous render-time errors only. Asynchronous failures, a
+   * failed request among them, are handled where they are awaited.
    *
    * Typed as `ComponentType` because React error boundaries require class
    * components — function components cannot implement `getDerivedStateFromError`

@@ -99,9 +99,3 @@ export * from './tenant';
 // Capability Configuration Types (v3.2.0 Phase 2 Contract Layer Fix)
 // =========================================
 export * from './capability-config';
-
-// =========================================
-// System Event Contracts
-// (v3.3.0 Frontend Stability Reform Plan v1.0 — C-2)
-// =========================================
-export * from './events';

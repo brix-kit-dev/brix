@@ -1907,6 +1907,11 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **Event types that nothing used in `@brix-sdk/runtime-sdk-api-web`, and the event on a failed HTTP call:** `GovernedEventBusCapability`,
+  `EventBusCapabilityConfig`, the queue limits (`Backpressure…`), `BaseEvent` and the other types of events, subscriptions and publishing;
+  `SYSTEM_HTTP_ERROR_EVENT` with its payload and `HTTP_ERROR_TOAST_DEDUP_WINDOW_MS`; in `@brix-sdk/infra-adapter-http-web` the option `eventBus`
+  and the helpers of `interceptors/error`. No host gave the adapter a bus, and nobody listened. `EventBusCapability`, `useEventBus()` and
+  `EventHandler` stay. To do: handle a failed call where it is awaited; it throws `HttpError`, as before.
 - **Page state and configuration in `@brix-sdk/runtime-sdk-api-web` and `@brix-sdk/runtime-sdk-react`:** `PluginStateCapability`
   (`StateStoreCapability` in TypeScript), `usePluginState()`, `ConfigStoreCapability` (`ConfigCapabilityType`), `useConfig()` and their types, and
   the getter `state` of `WebUIRuntime`. Nothing implemented them. The Java `StateStoreCapability` stays. To do: keep the state of a page in React
@@ -1921,8 +1926,7 @@ All notable changes to Brix Framework are documented here.
   builds the plugins' pages in. `PluginEntry`, `PluginLifecycle`, `PluginContext` and `PluginStatus` stay. Nothing to do.
 - **Four web packages that nothing used:** `@brix-sdk/platform-shared` (helpers for ids, dates, checks and retries),
   `@brix-sdk/platform-config-web`, `@brix-sdk/platform-router-web` and `@brix-sdk/platform-state-web` (implementations of capabilities
-  that no host installs). npm keeps their 1.0.0; no later version follows. To do: take `BaseEvent` and the other event types from
-  `@brix-sdk/runtime-sdk-api-web`.
+  that no host installs). npm keeps their 1.0.0; no later version follows. Nothing to do.
 - **The menus and routes from plugin manifests in `@brix-sdk/platform-navigation-web`:** `ManifestAggregator`, `MenuRegistry`,
   `DynamicMenuProvider` and their types. Only the routes that left `platform-frame-web` used them. `NavigationCapabilityImpl`, `PageRegistry`
   and `GovernancePolicyImpl` stay. A host builds its menu and routes from its own composition.

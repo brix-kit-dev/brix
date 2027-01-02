@@ -110,16 +110,3 @@ export {
   // Interceptor types
   type HttpRequestInterceptor,
 } from './HttpCapabilityImpl';
-
-// ============================================================
-// Built-in Response Interceptors (Stability Reform v1.0 — C-2)
-// ============================================================
-
-export {
-  createErrorEventInterceptor,
-  buildErrorPayload,
-  classifyHttpError,
-  extractServerErrorCode,
-  extractServerRequestId,
-  sanitizeUrlForTelemetry,
-} from './interceptors/error';

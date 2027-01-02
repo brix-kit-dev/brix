@@ -83,8 +83,6 @@ const EXPECTED_NAVIGATION_EXPORTS = [
  */
 const EXPECTED_EVENT_EXPORTS = [
   'EventHandler',
-  'EventSubscription',
-  'EventType',
   'Unsubscribe',
 ] as const;
 
