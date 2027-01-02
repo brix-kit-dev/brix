@@ -456,11 +456,7 @@ function readVerifiedContext(value: VerifiedAuthContext | null | undefined): Ver
     case 'subject':
       return hasText(value.tenantId) ? value : null;
     case 'bootstrap-setup':
-      return value.bootstrapStage === 'setup'
-        || value.bootstrapStage === 'bootstrap'
-        || value.bootstrapStage === 'mfa-challenge'
-        ? value
-        : null;
+      return value.bootstrapStage === 'setup' || value.bootstrapStage === 'bootstrap' ? value : null;
     default:
       return null;
   }

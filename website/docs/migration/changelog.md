@@ -1907,11 +1907,6 @@ All notable changes to Brix Framework are documented here.
 
 - In TypeScript, for removal in 4.0.0: `AuthCapability.hasRole`, `hasAnyRole` and `hasAllRoles` (web; `hasRole` on
   mobile), and `useAuth()`'s `hasRole` and `hasAnyRole`. Use `hasPermission`, `hasAnyPermission` and `hasAllPermissions`.
-- In `@brix-sdk/runtime-sdk-api-web`, for removal in 4.0.0: `AuthSessionInstallProvider` and
-  `AuthSessionInstallCredentials`, with which a page that completed a login handed its token to the host. A browser holds
-  no token (root BRX-RS-SECURITY-012): `AuthCapability.login()` leads to the login, and the BFF keeps the session.
-  `LoginResult.mustChangePassword` and the stage `'mfa-challenge'` of `VerifiedBootstrapContext` go with them; no login of
-  Brix sets them.
 - `EndpointHandlingException`, for removal in 4.0.0: with it the handler chose the HTTP status, which the runtime
   decides (root BRX-RS-MANIFEST-022). Throw a `BrixException` whose code declares its category; the runtime answers
   with the category's status (see [Failures](../guides/endpoints.md#failures)). Until 4.0.0 the runtime answers it with
@@ -1925,6 +1920,11 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **Types that an older login left behind in `@brix-sdk/runtime-sdk-api-web`:** `AuthSessionInstallProvider` and
+  `AuthSessionInstallCredentials`, with which a page that completed a login handed its token to the host; `mustChangePassword` of `LoginResult`;
+  and the stage `'mfa-challenge'` of `VerifiedBootstrapContext`. No login of Brix sets them. A browser holds no token (root
+  BRX-RS-SECURITY-012): `AuthCapability.login()` leads to the login, whose pages ask for everything it needs, and the BFF keeps the session.
+  A host of your own that still hands `@brix-sdk/platform-auth-web` a context with that stage has nobody signed in, as with any unknown stage.
 - **Login and helper types that nothing used in `@brix-sdk/runtime-sdk-api-web`:** `LoginStep` and `TenantOption` with the members `status`,
   `identityToken` and `tenantOptions` of `LoginResult`; `BaseUser`, `AuthInfo`, `TenantFeature`, `TenantCapabilityConfig`, `CapabilityMetadata`,
   `SimpleCapabilityProvider`, `RouteChangeListener`, `Optional`, `RequiredFields`, `DeepReadonly`, `ApiResponse`, `ApiError`, `PagedResponse`,

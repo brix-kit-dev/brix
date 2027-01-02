@@ -44,21 +44,6 @@ import type { Unsubscribe } from './event';
  */
 export const AuthCapabilityType = Symbol.for('AuthCapability');
 
-/**
- * Generic Auth Capability provider key for installing a server-verified
- * session that was completed outside the basic username/password flow.
- *
- * <p>The payload remains expressed in Auth contract terms. Feature modules
- * MUST NOT write tokens directly; they hand the completed session to the
- * Host-provided Auth Capability using this provider.</p>
- *
- * @since 3.2.0 Platform MFA session handoff
- * @deprecated since 3.3.0, removed in 4.0.0: a browser holds no token (root BRX-RS-SECURITY-012, frontend
- *   BRX-FE-AUTH-002), and no page completes a login. {@link AuthCapability.login} leads to the identity protocol
- *   surface, and the BFF keeps the session.
- */
-export const AuthSessionInstallProvider = 'brix:auth-session-install' as const;
-
 // =========================================
 // User Information
 // =========================================
@@ -234,17 +219,6 @@ export interface LoginResult {
   readonly roles?: readonly string[];
   /** Permission codes derived from role bindings (may be empty). */
   readonly permissions?: readonly string[];
-  /**
-   * Whether the user must rotate their password before accessing protected
-   * resources. Login still succeeds; the UI must route to the change-password
-   * step when this flag is true. Mirrors backend
-   * {@code LoginResponse.mustChangePassword}.
-   *
-   * @since 3.2.0
-   * @deprecated since 3.3.0, removed in 4.0.0: no login of Brix sets it. The pages of the login on the identity
-   *   protocol surface say themselves what they still need.
-   */
-  readonly mustChangePassword?: boolean;
 }
 
 // =========================================
@@ -362,8 +336,7 @@ export interface VerifiedSubjectContext extends VerifiedAuthContextBase {
  */
 export interface VerifiedBootstrapContext extends VerifiedAuthContextBase {
   readonly kind: 'bootstrap-setup';
-  /** `'mfa-challenge'` is deprecated since 3.3.0 and removed in 4.0.0: the login of the platform has one step. */
-  readonly bootstrapStage: 'setup' | 'bootstrap' | 'mfa-challenge';
+  readonly bootstrapStage: 'setup' | 'bootstrap';
 }
 
 /**
@@ -376,36 +349,6 @@ export type VerifiedAuthContext =
   | VerifiedActorContext
   | VerifiedSubjectContext
   | VerifiedBootstrapContext;
-
-/**
- * Login credentials shape used when a trusted frontend flow receives a
- * completed server session and delegates token lifecycle to Auth Capability.
- *
- * <p>This is intentionally generic: it describes the authenticated context,
- * not the feature or endpoint that produced it.</p>
- *
- * @since 3.2.0 Platform MFA session handoff
- * @deprecated since 3.3.0, removed in 4.0.0, with {@link AuthSessionInstallProvider}
- */
-export interface AuthSessionInstallCredentials extends LoginCredentials {
-  readonly provider: typeof AuthSessionInstallProvider;
-  readonly token: string;
-  readonly refreshToken?: string;
-  readonly contextKind: Exclude<VerifiedAuthContextKind, 'bootstrap-setup'>;
-  readonly subjectId: string;
-  readonly actorId?: string;
-  readonly tenantId?: string;
-  readonly memberId?: string;
-  readonly principalId?: string;
-  readonly username?: string;
-  readonly email?: string;
-  readonly displayName?: string;
-  readonly primaryRole?: string;
-  readonly roles?: readonly string[];
-  readonly permissions?: readonly string[];
-  readonly expiresIn?: number;
-  readonly expiresAt?: string;
-}
 
 /**
  * Verified session snapshot used by Route Guard and Router Capability.
