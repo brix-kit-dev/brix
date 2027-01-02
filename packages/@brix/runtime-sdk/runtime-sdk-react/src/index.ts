@@ -64,10 +64,6 @@ export {
   useUI,
   useUIOptional,
   
-  // Plugin Loader Hook (v3.2.0 D6 Fix)
-  usePluginLoader,
-  usePluginLoaderOptional,
-  
   // Layout and Theme Hooks (migrated from shell-web in v3.1)
   useTheme,
   useLayout,
@@ -104,7 +100,6 @@ export {
   type UseLayoutResult,
   type UseResponsiveResult,
   type UseUIResult,
-  type UsePluginLoaderResult,
   type UseI18nResult,
   type UseTenantResult,
 
@@ -157,18 +152,8 @@ export type {
   ConfigStoreCapabilityType,
   
   // Plugin Related
-  PluginManifest,
   PluginContext,
   PluginLifecycle,
-  
-  // Module Related
-  ModuleMetadata,
-  ModuleState,
-  
-  // Plugin Loader Capability (v3.2.0 D6 Fix)
-  PluginLoaderCapability,
-  PluginLoaderCapabilityType,
-  RemoteComponentProps,
   
   // I18n Capability (v3.3.0 Phase 3.4)
   I18nCapability,

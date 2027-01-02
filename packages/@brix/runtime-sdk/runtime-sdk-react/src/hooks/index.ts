@@ -48,9 +48,6 @@ export { useResponsive, type UseResponsiveResult } from './useResponsive';
 // UI Adapter Hook (v3.2.1 Phase 2 UI Adapter)
 export { useUI, useUIOptional, type UseUIResult } from './useUI';
 
-// Plugin Loader Hook (v3.2.0 D6 Fix)
-export { usePluginLoader, usePluginLoaderOptional, type UsePluginLoaderResult } from './usePluginLoader';
-
 // I18n Hook (v3.3.0 Phase 3.4 i18n chain activation)
 export { useI18n, type UseI18nResult } from './useI18n';
 

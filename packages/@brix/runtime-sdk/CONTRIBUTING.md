@@ -116,7 +116,7 @@ export class HttpCapabilityImpl implements HttpCapability {
 | Type | Naming Rule | Example |
 |------|-------------|---------|
 | Interface | PascalCase | `HttpCapability`, `EventBusCapability` |
-| Type | PascalCase | `NavigationOptions`, `PluginManifest` |
+| Type | PascalCase | `NavigateOptions`, `PluginLifecycle` |
 | Function | camelCase | `createHttpCapability`, `useHttp` |
 | Constant | UPPER_SNAKE_CASE | `DEFAULT_TIMEOUT`, `API_VERSION` |
 

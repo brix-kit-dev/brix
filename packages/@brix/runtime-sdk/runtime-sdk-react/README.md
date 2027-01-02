@@ -68,7 +68,6 @@ function MyComponent() {
 | `useConfig` | Runtime configuration |
 | `useEventBus` | Cross-plugin event communication |
 | `usePluginState` | Plugin-scoped state management |
-| `usePluginLoader` | Dynamic plugin loading |
 | `useTheme` | Theme customization |
 | `useLayout` | Layout configuration |
 | `useUI` | UI component adapter |

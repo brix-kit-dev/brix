@@ -55,7 +55,6 @@ import type {
   HttpCapability,
   
   // Common types
-  PluginDefinition,
   RouteContribution,
   MenuItem,
   
@@ -86,34 +85,6 @@ function initPlugin(context: RuntimeContext) {
 }
 ```
 
-### Plugin Definition
-
-Define your plugin using the `PluginDefinition` type:
-
-```typescript
-import type { PluginDefinition } from 'brix-runtime-sdk-api-web';
-
-const myPlugin: PluginDefinition = {
-  id: 'my-plugin',
-  name: 'My Plugin',
-  version: '1.0.0',
-  routes: [
-    {
-      path: '/my-plugin',
-      component: MyComponent,
-    },
-  ],
-  menuItems: [
-    {
-      id: 'my-plugin-menu',
-      label: 'My Plugin',
-      path: '/my-plugin',
-      icon: 'plugin-icon',
-    },
-  ],
-};
-```
-
 ## Module Structure
 
 ```
@@ -130,9 +101,8 @@ src/
     ├── http.ts           # HTTP client types
     ├── i18n.ts           # Internationalization types
     ├── layout.ts         # Layout types
-    ├── module.ts         # Module types
     ├── navigation.ts     # Navigation types
-    ├── plugin.ts         # Plugin definition types
+    ├── plugin.ts         # Plugin entry, lifecycle and context types
     ├── state.ts          # State management types
     ├── theme.ts          # Theme types
     └── ui/               # UI component types

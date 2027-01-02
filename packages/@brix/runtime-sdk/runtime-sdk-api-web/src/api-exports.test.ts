@@ -69,7 +69,6 @@ const EXPECTED_PLUGIN_EXPORTS = [
   'PluginLifecycle',
   'PluginContext',
   'PluginStatus',
-  'PluginManifest',
 ] as const;
 
 /**

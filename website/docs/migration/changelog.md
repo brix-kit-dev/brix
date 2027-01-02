@@ -1907,6 +1907,10 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **Loading plugins at run time in `@brix-sdk/runtime-sdk-api-web` and `@brix-sdk/runtime-sdk-react`:** `RemoteLoader`, `PluginLoaderCapability`,
+  `usePluginLoader()`, `usePluginLoaderOptional()`, `PluginLoader`, `PluginInstance`, `PluginManifest`, `PluginMetadata`, `PluginDependency`,
+  `PluginLoadError`, `PageConfig`, `ModuleMetadata`, `ModuleState`, `ModuleLifecycleEvent` and their types. Nothing implemented them: a host
+  builds the plugins' pages in. `PluginEntry`, `PluginLifecycle`, `PluginContext` and `PluginStatus` stay. Nothing to do.
 - **Four web packages that nothing used:** `@brix-sdk/platform-shared` (helpers for ids, dates, checks and retries),
   `@brix-sdk/platform-config-web`, `@brix-sdk/platform-router-web` and `@brix-sdk/platform-state-web` (implementations of capabilities
   that no host installs). npm keeps their 1.0.0; no later version follows. To do: take `BaseEvent` and the other event types from
@@ -1936,9 +1940,8 @@ All notable changes to Brix Framework are documented here.
   `EventBusCapability` and `useEventBus()` stay; a host that needs them gives an implementation of its own.
 - **Five web adapters that nothing used:** `@brix-sdk/infra-adapter-mf-web` (Module Federation), `-iframe-web`, `-router-web`
   (React Router), `-state-web` (Zustand) and `-native-web`. No console, sign-in page or scaffold template imported them, and
-  npm has none of them. The contracts stay in `@brix-sdk/runtime-sdk-api-web`. To do in a host that used one from the
-  sources: routes come from the host's composition; `react-router-dom` and `zustand` come from `@brix-sdk/shared-runtime-web`;
-  a host that loads plugins at run time writes its own `PluginLoaderCapability`.
+  npm has none of them. To do in a host that used one from the sources: routes and the plugins' pages come from the host's
+  composition; `react-router-dom` and `zustand` come from `@brix-sdk/shared-runtime-web`.
 - **`@brix-sdk/infra-adapter-ui-native`.** MUI is the one implementation of the components behind `useUI()`:
   `@brix-sdk/infra-adapter-ui-mui`. To do in a host that gave its pages the native adapter: give them `createMuiUIAdapter`
   and, for its tokens, `MuiDesignTokenResolver`. Pages do not change. Whoever wants another library behind the pages writes

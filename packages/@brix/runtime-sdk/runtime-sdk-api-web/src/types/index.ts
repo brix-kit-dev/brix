@@ -26,7 +26,6 @@
  * - navigation.ts: Navigation system types
  * - state.ts: State management types
  * - event.ts: Event system types
- * - module.ts: Module system types
  * - http.ts: HTTP client capability types
  * - auth.ts: Authentication capability types
  * - config.ts: Configuration capability types
@@ -68,11 +67,6 @@ export * from './state';
 // Event System Types
 // =========================================
 export * from './event';
-
-// =========================================
-// Module System Types
-// =========================================
-export * from './module';
 
 // =========================================
 // HTTP Client Capability Types
@@ -120,11 +114,6 @@ export * from './ui';
 export * from './tenant';
 
 // =========================================
-// Plugin Loader Capability Types (v3.2.0 D6 Fix)
-// =========================================
-export * from './plugin-loader-capability';
-
-// =========================================
 // Capability Configuration Types (v3.2.0 Phase 2 Contract Layer Fix)
 // =========================================
 export * from './capability-config';
@@ -134,9 +123,3 @@ export * from './capability-config';
 // (v3.3.0 Frontend Stability Reform Plan v1.0 — C-2)
 // =========================================
 export * from './events';
-
-// =========================================
-// Module Federation Capability Contracts
-// (v3.3.0 Frontend Stability Reform Plan v1.0 — C-1 Phase 1)
-// =========================================
-export * from './mf';
