@@ -32,6 +32,12 @@ export interface TenantMemberPageDto extends PageDto<TenantMemberDto> {
   readonly scope: 'TENANT' | 'SELF';
 }
 
+/** What a member becomes: ADMIN or MEMBER. */
+export interface RoleChangeDto {
+  readonly memberId: string;
+  readonly role: string;
+}
+
 /** An invitation that nobody has accepted yet. Its link is in the mail alone. */
 export interface MemberInvitationDto {
   readonly invitationId: string;

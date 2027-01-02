@@ -221,6 +221,15 @@ public final class ConsoleBff {
         return stored(request).flatMap(stored -> usable(stored, request));
     }
 
+    /**
+     * What {@link #current} found, with a new access token when {@code useful} does not take the one that it holds.
+     *
+     * @throws BffTokenRefresher.RenewalUnavailableException when the session lives, but cannot be renewed for now
+     */
+    Optional<BffSession> renewedUnless(Predicate<BffSession> useful, BffSession session, HttpServletRequest request) {
+        return BffCookies.read(request, sessionCookie()).flatMap(id -> refresher.currentTokens(id, session, useful));
+    }
+
     /** What {@link #stored} found, with a usable access token, as {@link #current} gives it. */
     Optional<BffSession> usable(BffSession stored, HttpServletRequest request) {
         Optional<String> id = BffCookies.read(request, sessionCookie());
@@ -240,7 +249,11 @@ public final class ConsoleBff {
         revokeQuietly(session.refreshToken());
     }
 
-    /** What a console may know of its session: nothing of the tokens. */
+    /**
+     * What a console may know of its session: nothing of the tokens.
+     *
+     * @param permissions {@code null} when nobody can say now which ones the session has; the answer has none then
+     */
     static Map<String, Object> describe(BffSession session, Map<String, Object> context, List<String> permissions) {
         Map<String, Object> identity = new LinkedHashMap<>();
         identity.put("id", session.subject());
@@ -255,7 +268,9 @@ public final class ConsoleBff {
         body.put("csrfToken", session.csrfToken());
         body.put("identity", identity);
         body.put("context", context);
-        body.put("permissions", permissions);
+        if (permissions != null) {
+            body.put("permissions", permissions);
+        }
         body.put("authentication", authentication);
         body.put("expiresAt", Instant.ofEpochSecond(session.absoluteExpiresAt()).toString());
         return body;
@@ -282,7 +297,7 @@ public final class ConsoleBff {
         return ResponseEntity.ok(Map.of("loggedOut", true));
     }
 
-    /** The session is alive, but its access token has run out and cannot be renewed for now. */
+    /** The session is alive, but its access token is taken no more and cannot be renewed for now. */
     static ResponseEntity<Map<String, Object>> renewalUnavailable() {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("error", OutageFilter.ERROR));
     }

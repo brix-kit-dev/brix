@@ -54,7 +54,7 @@ public class MemberInvitationServiceImpl implements MemberInvitationService {
 
     private final TenantInvitationRepository invitations;
     private final TenantMemberRepository members;
-    private final MemberInvitationAudit audit;
+    private final TenantStaffAudit audit;
     private final FirstOwnerInviteeIdentitySetupCapability identities;
     private final MemberInvitationLink link;
     private final IdGenerator ids;
@@ -71,7 +71,7 @@ public class MemberInvitationServiceImpl implements MemberInvitationService {
             ObjectMapper json) {
         this.invitations = Objects.requireNonNull(invitations, "invitations must not be null");
         this.members = Objects.requireNonNull(members, "members must not be null");
-        this.audit = new MemberInvitationAudit(audits, ids, json);
+        this.audit = new TenantStaffAudit(audits, ids, json);
         this.identities = Objects.requireNonNull(identities, "identities must not be null");
         this.link = new MemberInvitationLink(tenants, notifications, inviteBaseUrl);
         this.ids = Objects.requireNonNull(ids, "ids must not be null");

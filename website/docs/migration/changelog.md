@@ -146,6 +146,25 @@ All notable changes to Brix Framework are documented here.
     in again, which is a recent proof as well.
   - Hosts of the version before do not know the page of the window. While they run beside the new one, whoever gets to one
     of them signs out and in again instead.
+- **The staff of a tenant give a member another role** (multi-tenant §8.2 and §9.8.2, BRX-TENANT-AUTHZ-010).
+  `PUT /api/tenant/members/{memberId}/role` takes `role`, which is `ADMIN` or `MEMBER`, with an `Idempotency-Key`, and
+  answers 204. It needs `tenant:member:update-role`, which owners and administrators hold, and a login of the last 15
+  minutes. The page `/tenant/members` of the staff console does it.
+  - 403 `platform-tenant.owner_only`: the member is an owner, whose role nobody changes here. 404
+    `platform-tenant.member_not_found`: the tenant has no such member. Somebody who has the role already keeps it, and
+    nothing is written.
+  - The new role counts from the next call on. The membership's `authz_version` goes up, so that every token of the former
+    role is refused with 401. `GET /bff/session` fetches new tokens as soon as it sees another version, and the console
+    asks it after a 401 and sends the same call once more, with the same key: nobody signs in again. The buttons of a page
+    follow when it is drawn again, the menu when the page is loaded again.
+  - `GET /bff/session` answers 503 while the token endpoint cannot give the tokens of the new role; the console stays as
+    it is then and says so. The answer has no `permissions` while they cannot be read, where it had an empty list, and a
+    page that is open keeps those that it has. `tenantName` and `memberType` are those of now, no longer of the login.
+  - While hosts of the former version still run beside new ones, a call to such a host is answered 404, and a session
+    whose role has changed goes through the login page once.
+  - To do in a client of its own that calls the BFF: ask `GET /bff/session` after a 401 before it sends anybody to the
+    login.
+  - The tenant's audit has `MEMBER_ROLE_CHANGED` with who did it, the member, and both roles.
 - **A read-only view of the host's messages for platform operational modules** (root BRX-RS-HOST-025, runtime-shell
   3.8.0). A module that lists `runtime.message-view` under `privileges.allowlist` of its `platform-operational.yaml`
   gets `context.runtimeView().messages()`, a `RuntimeMessageView`. Without the privilege the call fails with

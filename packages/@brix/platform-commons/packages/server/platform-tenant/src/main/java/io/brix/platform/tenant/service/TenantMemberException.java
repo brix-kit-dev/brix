@@ -23,12 +23,14 @@ public final class TenantMemberException extends BrixException {
     /** The stable codes. */
     public enum Code implements ErrorCode {
 
-        /** It gives the role of an owner, or changes an invitation that does, and the caller is none. */
+        /** It concerns an owner, or an invitation of one, and the caller may not appoint owners. */
         OWNER_ONLY("platform-tenant.owner_only", ErrorCategory.DENIED),
         /** Somebody with the address is in the tenant already, in use or not. */
         ALREADY_MEMBER("platform-tenant.already_member", ErrorCategory.CONFLICT),
         /** The address has an invitation of this tenant whose link still works. */
         MEMBER_INVITATION_EXISTS("platform-tenant.member_invitation_exists", ErrorCategory.CONFLICT),
+        /** The tenant has no such member. */
+        MEMBER_NOT_FOUND("platform-tenant.member_not_found", ErrorCategory.NOT_FOUND),
         /** The tenant has sent no such invitation. */
         MEMBER_INVITATION_NOT_FOUND("platform-tenant.member_invitation_not_found", ErrorCategory.NOT_FOUND),
         /** The invitation has been accepted or revoked, or a later one has taken its place. */

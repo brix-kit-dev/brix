@@ -21,17 +21,20 @@ import type { MemberInvitationDto, TenantMemberDto } from '../types';
 import { InvitationChangeDialog } from './InvitationChangeDialog';
 import { InviteMemberDialog } from './InviteMemberDialog';
 import { MemberInvitationList } from './MemberInvitationList';
+import { RoleChangeDialog } from './RoleChangeDialog';
 
 /** The dialog that is open. */
 type Doing =
   | { readonly change: 'invite' }
-  | { readonly change: 'resend' | 'revoke'; readonly invitation: MemberInvitationDto };
+  | { readonly change: 'resend' | 'revoke'; readonly invitation: MemberInvitationDto }
+  | { readonly change: 'role'; readonly member: TenantMemberDto };
 
 export function TenantMemberPage() {
   const { Alert, Button, Card, Pagination, Skeleton, Stack, Table, Tag, Typography } = useUI();
   const { hasPermission } = useAuth();
   const mayInvite = hasPermission('tenant:member:invite');
   const mayAppointOwners = hasPermission('tenant:owner:transfer');
+  const mayChangeRoles = hasPermission('tenant:member:update-role');
   const { loading, render, goTo, refresh } = useTenantMembers();
   const invitations = useMemberInvitations(mayInvite);
   const [doing, setDoing] = useState<Doing | null>(null);
@@ -69,6 +72,13 @@ export function TenantMemberPage() {
       title: '加入日期',
       render: (_, member) => new Date(member.joinedAt).toLocaleDateString('zh-CN'),
     },
+    ...(mayChangeRoles ? [{
+      key: 'changes',
+      title: '操作',
+      render: (_: unknown, member: TenantMemberDto) => (member.memberType === 'OWNER' ? null : (
+        <Button variant="text" size="small" onClick={() => setDoing({ change: 'role', member })}>改角色</Button>
+      )),
+    }] : []),
   ];
 
   return (
@@ -124,7 +134,10 @@ export function TenantMemberPage() {
           onClose={() => setDoing(null)}
         />
       ) : null}
-      {doing && doing.change !== 'invite' ? (
+      {doing?.change === 'role' ? (
+        <RoleChangeDialog member={doing.member} onTried={() => void refresh()} onClose={() => setDoing(null)} />
+      ) : null}
+      {doing?.change === 'resend' || doing?.change === 'revoke' ? (
         <InvitationChangeDialog
           {...doing}
           onTried={() => void invitations.refresh()}

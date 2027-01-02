@@ -7,7 +7,7 @@
 
 import { useInvitationChange } from '../hooks/useMemberInvitations';
 import { ChangeDialog } from '../internal/change-dialog';
-import { refusalText, sentTexts } from '../internal/invitation-texts';
+import { invitationRefusal, sentTexts } from '../internal/invitation-texts';
 import type { MemberInvitationDto } from '../types';
 
 export interface InvitationChangeDialogProps {
@@ -41,7 +41,7 @@ export function InvitationChangeDialog({ change, invitation, onTried, onClose }:
     <ChangeDialog
       {...texts}
       sending={sending}
-      refusal={refusalText(failure)}
+      refusal={invitationRefusal(failure)}
       done={done && (done.answer ? sentTexts(done.answer) : { title: '邀请已经撤销', said: `给 ${email} 的邀请已经撤销。` })}
       onConfirm={() => void goOn()}
       onClose={onClose}

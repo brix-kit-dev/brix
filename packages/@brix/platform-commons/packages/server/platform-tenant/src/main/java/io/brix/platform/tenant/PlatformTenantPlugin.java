@@ -9,6 +9,7 @@ package io.brix.platform.tenant;
 import java.util.concurrent.atomic.AtomicReference;
 
 import io.brix.platform.tenant.endpoint.AcceptFirstOwnerInvitationHandler;
+import io.brix.platform.tenant.endpoint.ChangeMemberRoleHandler;
 import io.brix.platform.tenant.endpoint.InviteMemberHandler;
 import io.brix.platform.tenant.endpoint.ListMemberInvitationsHandler;
 import io.brix.platform.tenant.endpoint.ListTenantMembersHandler;
@@ -42,6 +43,7 @@ public final class PlatformTenantPlugin implements BrixPlugin {
     public static final String ENDPOINT_FIRST_OWNER_ACCEPT = "platform-tenant.first-owner.accept.v1";
     public static final String ENDPOINT_TENANT_SESSION = "platform-tenant.session.v1";
     public static final String ENDPOINT_TENANT_MEMBERS = "platform-tenant.members.list.v1";
+    public static final String ENDPOINT_TENANT_MEMBER_ROLE = "platform-tenant.members.change-role.v1";
     public static final String ENDPOINT_MEMBER_INVITATIONS = "platform-tenant.member-invitations.list.v1";
     public static final String ENDPOINT_MEMBER_INVITATION_CREATE = "platform-tenant.member-invitations.create.v1";
     public static final String ENDPOINT_MEMBER_INVITATION_RESEND = "platform-tenant.member-invitations.resend.v1";
@@ -62,6 +64,8 @@ public final class PlatformTenantPlugin implements BrixPlugin {
         bootstrap.bindEndpointHandlerFactory(ENDPOINT_TENANT_SESSION, context -> new TenantSessionHandler());
         bootstrap.bindEndpointHandlerFactory(ENDPOINT_TENANT_MEMBERS,
             context -> new ListTenantMembersHandler(context.require(TenantMemberService.class)));
+        bootstrap.bindEndpointHandlerFactory(ENDPOINT_TENANT_MEMBER_ROLE,
+            context -> new ChangeMemberRoleHandler(context.require(TenantMemberService.class)));
         bootstrap.bindEndpointHandlerFactory(ENDPOINT_MEMBER_INVITATIONS,
             context -> new ListMemberInvitationsHandler(context.require(MemberInvitationService.class)));
         bootstrap.bindEndpointHandlerFactory(ENDPOINT_MEMBER_INVITATION_CREATE,

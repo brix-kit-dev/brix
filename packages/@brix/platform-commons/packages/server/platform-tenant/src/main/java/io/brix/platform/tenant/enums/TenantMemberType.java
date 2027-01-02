@@ -74,7 +74,7 @@ public enum TenantMemberType {
      * <ul>
      *   <li>Can manage tenant configuration (except ownership)</li>
      *   <li>Can manage members (add, remove, modify roles)</li>
-     *   <li>Cannot manage other admins or owner</li>
+     *   <li>Cannot change, disable or reset an owner, nor make one</li>
      *   <li>Can view audit logs</li>
      *   <li>Can manage integrations and API keys</li>
      * </ul>
@@ -174,29 +174,6 @@ public enum TenantMemberType {
      */
     public boolean hasPrivilegeOver(TenantMemberType other) {
         return this.privilegeLevel >= other.privilegeLevel;
-    }
-
-    /**
-     * Checks if this member type can manage (add/remove/modify) the target type.
-     *
-     * <p>Management rules:
-     * <ul>
-     *   <li>OWNER can manage all types</li>
-     *   <li>ADMIN can manage MEMBER and GUEST</li>
-     *   <li>MEMBER and GUEST cannot manage anyone</li>
-     * </ul>
-     *
-     * @param targetType the member type to be managed
-     * @return true if this type can manage the target type
-     */
-    public boolean canManage(TenantMemberType targetType) {
-        if (this == OWNER) {
-            return true; // Owner can manage everyone
-        }
-        if (this == ADMIN) {
-            return targetType == MEMBER || targetType == GUEST;
-        }
-        return false; // MEMBER and GUEST cannot manage others
     }
 
     /**

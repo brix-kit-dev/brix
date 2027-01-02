@@ -27,6 +27,8 @@ import org.springframework.security.oauth2.server.authorization.client.Registere
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
+import tools.jackson.databind.JsonNode;
+
 import io.infra.adapter.identity.provider.bff.BffCookies;
 import io.infra.adapter.identity.provider.bff.BffSession;
 import io.infra.adapter.identity.provider.bff.BffSessionStore;
@@ -79,12 +81,17 @@ class SessionRenewalTest {
     TestCapabilities.FakeIdentities identities;
 
     @Autowired
+    TestCapabilities.FakeTenants tenants;
+
+    @Autowired
     TestCapabilities.InMemoryStateStore store;
 
     @BeforeEach
     void reset() {
         identities.status = "ACTIVE";
         identities.unavailable = false;
+        tenants.staffRole = "MEMBER";
+        tenants.staffVersion = 3;
         store.failing = key -> false;
     }
 
@@ -223,6 +230,103 @@ class SessionRenewalTest {
             assertThat(sessions.find(browser.cookies.get(BffCookies.SESSION))).isPresent();
             assertThat(whoami(browser)).containsKey("sub");
         }
+    }
+
+    /** Multi-tenant §8.2: the tokens of the former role are refused, and the session gets those of the new one. */
+    @Test
+    void whoHasAnotherRoleGoesOnWithoutSigningInAgain() {
+        Browser browser = loggedIn();
+        String id = browser.cookies.get(BffCookies.SESSION);
+        JsonNode before = browser.get(ISSUER + "/bff/session").json();
+        String tokenId = (String) whoami(browser).get("jti");
+        assertThat(before.at("/context/memberType").asString()).isEqualTo("MEMBER");
+
+        tenants.staffRole = "ADMIN";
+        tenants.staffVersion = 4;
+        JsonNode after = browser.get(ISSUER + "/bff/session").json();
+
+        assertThat(after.at("/context/memberType").asString()).isEqualTo("ADMIN");
+        assertThat(after.get("permissions").toString()).contains("tenant:member:invite");
+        assertThat(after.get("csrfToken")).as("it is the same session").isEqualTo(before.get("csrfToken"));
+        assertThat(after.get("authentication")).isEqualTo(before.get("authentication"));
+        assertThat(browser.cookies.get(BffCookies.SESSION)).isEqualTo(id);
+        Map<String, Object> renewed = whoami(browser);
+        assertThat(renewed).containsEntry("mtype", "ADMIN").containsEntry("mver", 4);
+        assertThat(renewed.get("jti")).isNotEqualTo(tokenId);
+
+        browser.get(ISSUER + "/bff/session");
+        assertThat(whoami(browser).get("jti")).as("once is enough").isEqualTo(renewed.get("jti"));
+    }
+
+    /** The console keeps the permissions that it has then: it must not take nobody's answer for "none". */
+    @Test
+    void permissionsThatCannotBeReadAreMissingInTheAnswer() {
+        Browser browser = loggedIn();
+        IdentityProviderFlowTest.ApiProbe.permissionsUnreadable = true;
+        try {
+            JsonNode session = browser.get(ISSUER + "/bff/session").json();
+            assertThat(session.get("authenticated").asBoolean()).isTrue();
+            assertThat(session.has("permissions")).isFalse();
+        } finally {
+            IdentityProviderFlowTest.ApiProbe.permissionsUnreadable = false;
+        }
+        assertThat(browser.get(ISSUER + "/bff/session").json().get("permissions").toString()).contains("tenant:");
+    }
+
+    /** The page asks as often as it had calls under way, and a refresh token that is used twice would end the login. */
+    @Test
+    void severalCallsAtOnceRenewTheTokensOfANewRoleOnce() throws Exception {
+        Browser browser = loggedIn();
+        AtomicInteger stored = new AtomicInteger();
+        store.failing = key -> {
+            if (key.startsWith("idp:authz:")) {
+                stored.incrementAndGet();
+            }
+            return false;
+        };
+        tenants.staffVersion = 4;
+        browser.get(ISSUER + "/bff/session");
+        int once = stored.getAndSet(0);
+        assertThat(once).isPositive();
+        tenants.staffRole = "ADMIN";
+        tenants.staffVersion = 5;
+        ExecutorService page = Executors.newFixedThreadPool(4);
+        try {
+            CyclicBarrier gate = new CyclicBarrier(4);
+            List<Future<String>> answers = new ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                answers.add(page.submit(() -> {
+                    gate.await(10, TimeUnit.SECONDS);
+                    return browser.get(ISSUER + "/bff/session").json().get("permissions").toString();
+                }));
+            }
+            for (Future<String> answer : answers) {
+                assertThat(answer.get(20, TimeUnit.SECONDS)).contains("tenant:member:invite");
+            }
+        } finally {
+            page.shutdownNow();
+        }
+        assertThat(stored).as("the four have one renewal").hasValue(once);
+        runOut(browser.cookies.get(BffCookies.SESSION));
+        assertThat(whoami(browser)).as("the login stands").containsEntry("mver", 5);
+    }
+
+    @Test
+    void aNewRoleWaitsForATokenEndpointThatCannotAnswerForNow() {
+        Browser browser = loggedIn();
+        tenants.staffRole = "ADMIN";
+        tenants.staffVersion = 4;
+        identities.unavailable = true;
+        Browser.Response later = browser.get(ISSUER + "/bff/session");
+        assertThat(later.status()).as("the token that is left is refused everywhere").isEqualTo(503);
+        assertThat(later.header("Retry-After")).isNotNull();
+
+        identities.unavailable = false;
+        assertThat(eventually(browser)).containsKey("sub");
+        for (int i = 0; i < 50 && browser.get(ISSUER + "/bff/session").status() != 200; i++) {
+            sleep(200);
+        }
+        assertThat(whoami(browser)).containsEntry("mver", 4);
     }
 
     /** The BFF signs in to the token endpoint and to the revocation endpoint with the same secret. */

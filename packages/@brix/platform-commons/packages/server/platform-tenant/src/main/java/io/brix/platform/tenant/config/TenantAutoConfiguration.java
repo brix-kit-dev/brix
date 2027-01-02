@@ -257,8 +257,11 @@ public class TenantAutoConfiguration {
     @ConditionalOnMissingBean(TenantMemberService.class)
     public TenantMemberServiceImpl tenantMemberService(
             PersistenceCapability persistence,
-            FirstOwnerInviteeIdentitySetupCapability identities) {
-        return new TenantMemberServiceImpl(persistence.repository(TenantMemberRepository.class), identities);
+            FirstOwnerInviteeIdentitySetupCapability identities,
+            IdGenerator idGenerator,
+            ObjectMapper objectMapper) {
+        return new TenantMemberServiceImpl(persistence.repository(TenantMemberRepository.class),
+            persistence.repository(TenantAuditLogRepository.class), identities, idGenerator, objectMapper);
     }
 
     /** The invitations of a tenant's own staff, for the same endpoints; its link opens the first owner's page, too. */

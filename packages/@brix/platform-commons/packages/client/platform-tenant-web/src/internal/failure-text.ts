@@ -17,6 +17,15 @@ const BY_CODE: Readonly<Record<string, string>> = {
   'auth.step_up_required': '没有确认是您本人，所以没有做。请再试一次，并在小窗口里确认。如果刚才已经确认过，请告诉运维。',
 };
 
+const UNCLEAR = '不知道有没有做成。请再按一次，同样的内容不会做两遍。';
+
+/** The try before is still at it, or somebody else was in the way: the same button is right again. */
+const AGAIN: Readonly<Record<string, string>> = {
+  'endpoint.idempotency_in_progress': UNCLEAR,
+  'persistence.lock_timeout': UNCLEAR,
+  'persistence.optimistic_lock_conflict': UNCLEAR,
+};
+
 /** The message of an answer that nobody has put into words. */
 const BARE_STATUS = /^HTTP \d{3}\b/;
 
@@ -50,4 +59,13 @@ export function failureText(
   const words = known ?? (failed ? unclear : undefined)
     ?? (BARE_STATUS.test(message) ? BY_STATUS[status] ?? (failed ? SERVER_FAILED : '服务器没有接受这个请求。') : message);
   return `${words}（${errorCode ?? `HTTP ${status}`}${traceId ? `，追踪号 ${traceId}` : ''}）`;
+}
+
+/**
+ * Why a dialog has not made its change, which has a key of its own; `null` when nothing has failed.
+ *
+ * @param own what the dialog says of a code that it knows
+ */
+export function refusalText(failure: unknown, own: Readonly<Record<string, string>>): string | null {
+  return failure === null ? null : failureText(failure, { ...AGAIN, ...own }, UNCLEAR);
 }

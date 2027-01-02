@@ -45,7 +45,7 @@ public class InviteeServiceImpl implements InviteeService {
     private final FirstOwnerInviteeIdentitySetupCapability identities;
     private final FirstOwnerInvitationService firstOwners;
     private final MemberInvitationLink memberLink;
-    private final MemberInvitationAudit audit;
+    private final TenantStaffAudit audit;
     private final IdGenerator ids;
 
     public InviteeServiceImpl(
@@ -67,7 +67,7 @@ public class InviteeServiceImpl implements InviteeService {
         this.identities = Objects.requireNonNull(identities, "identities must not be null");
         this.firstOwners = Objects.requireNonNull(firstOwners, "firstOwners must not be null");
         this.memberLink = new MemberInvitationLink(tenants, notifications, inviteBaseUrl);
-        this.audit = new MemberInvitationAudit(audits, ids, json);
+        this.audit = new TenantStaffAudit(audits, ids, json);
         this.ids = Objects.requireNonNull(ids, "ids must not be null");
     }
 

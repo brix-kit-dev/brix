@@ -18,19 +18,24 @@ final class StaffCalls {
     private StaffCalls() {
     }
 
+    /** The caller of an endpoint that the runtime has let in by the one permission it declares. */
+    static StaffCaller caller(EndpointInvocation<?> invocation) {
+        AccessDecision access = invocation.access();
+        return new StaffCaller(
+            Long.parseLong(invocation.scope().tenantId().orElseThrow()),
+            Long.parseLong(access.tenantRefId().orElseThrow()),
+            holdsForTheTenant(access, "tenant:owner:transfer"));
+    }
+
     /**
      * The caller of an endpoint about invitations. It declares two permissions, and the runtime lets in whoever holds
      * either: everybody needs the first, and the second decides about invitations of an owner (multi-tenant §9.8.2).
      */
     static StaffCaller inviter(EndpointInvocation<?> invocation) {
-        AccessDecision access = invocation.access();
-        if (!holdsForTheTenant(access, "tenant:member:invite")) {
+        if (!holdsForTheTenant(invocation.access(), "tenant:member:invite")) {
             throw new PlatformTenantEndpointException(Code.MEMBER_INVITE_PERMISSION_REQUIRED);
         }
-        return new StaffCaller(
-            Long.parseLong(invocation.scope().tenantId().orElseThrow()),
-            Long.parseLong(access.tenantRefId().orElseThrow()),
-            holdsForTheTenant(access, "tenant:owner:transfer"));
+        return caller(invocation);
     }
 
     private static boolean holdsForTheTenant(AccessDecision access, String permission) {

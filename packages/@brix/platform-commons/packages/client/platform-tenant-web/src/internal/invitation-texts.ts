@@ -4,12 +4,11 @@
  */
 
 import type { MemberInvitationDto } from '../types';
-import { failureText } from './failure-text';
+import { refusalText } from './failure-text';
 import { momentText } from './member-labels';
 
 const CANNOT_SEND = '系统还没有设好寄邮件，所以什么都没有改。请找平台的运维。';
 const NOT_SENT = '邮件没有寄出去，所以什么都没有改。请稍后再试。';
-const UNCLEAR = '不知道有没有做成。请再按一次，同样的内容不会做两遍。';
 
 const REFUSALS: Readonly<Record<string, string>> = {
   'platform-tenant.owner_only': '给所有者的邀请，只有所有者能发、能改。这个邮箱已经有这样一张的话，请找所有者处理。',
@@ -22,15 +21,11 @@ const REFUSALS: Readonly<Record<string, string>> = {
   'platform-tenant.first_owner_invite_base_url_invalid': CANNOT_SEND,
   'notification.delivery.failed': NOT_SENT,
   'notification.delivery.unavailable': NOT_SENT,
-  // The try before is still at it, or somebody else was in the way: the same button is right again.
-  'endpoint.idempotency_in_progress': UNCLEAR,
-  'persistence.lock_timeout': UNCLEAR,
-  'persistence.optimistic_lock_conflict': UNCLEAR,
 };
 
 /** Why an invitation has not been sent, sent again or taken back; `null` when nothing has failed. */
-export function refusalText(failure: unknown): string | null {
-  return failure === null ? null : failureText(failure, REFUSALS, UNCLEAR);
+export function invitationRefusal(failure: unknown): string | null {
+  return refusalText(failure, REFUSALS);
 }
 
 /** What the dialog says once the mail is on its way. */

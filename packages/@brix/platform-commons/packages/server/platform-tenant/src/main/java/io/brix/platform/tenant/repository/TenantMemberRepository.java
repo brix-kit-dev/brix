@@ -22,10 +22,12 @@ import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import io.brix.platform.tenant.entity.TenantMember;
+import jakarta.persistence.LockModeType;
 
 /**
  * Repository for TenantMember entity operations.
@@ -78,6 +80,11 @@ public interface TenantMemberRepository extends JpaRepository<TenantMember, Long
      * @since 3.3.0
      */
     Optional<TenantMember> findByIdAndTenantId(Long id, Long tenantId);
+
+    /** Locks a member of the given tenant, as whoever held them before has left them. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT tm FROM TenantMember tm WHERE tm.id = :id AND tm.tenantId = :tenantId")
+    Optional<TenantMember> findByIdForUpdate(@Param("tenantId") Long tenantId, @Param("id") Long id);
 
     /** One page of a tenant's members, whatever their status. */
     Page<TenantMember> findByTenantId(Long tenantId, Pageable page);

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brix://schemas/platform-tenant/change-member-role-request/1.0.0",
+  "title": "Another role for a member of the caller's tenant",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["memberId", "role"],
+  "properties": {
+    "memberId": { "type": "integer", "minimum": 1 },
+    "role": {
+      "enum": ["ADMIN", "MEMBER"],
+      "description": "What they become. Nobody makes or unmakes an owner here."
+    }
+  }
+}

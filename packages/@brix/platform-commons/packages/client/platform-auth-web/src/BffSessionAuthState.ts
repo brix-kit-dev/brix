@@ -64,9 +64,10 @@ export interface BffSessionAuthState extends AuthCapabilityConfig {
   load(): Promise<boolean>;
   /**
    * Goes on with the session that the browser has now: another tab, or the window of the {@link confirmation}, may have
-   * opened a new one, which has another CSRF token. Resolves to when its person has last proved who they are, in
-   * milliseconds, or to `null`, and leaves everything as it is, when the browser has no session any more or one of
-   * somebody else or in another tenant. Rejects as {@link load} does.
+   * opened a new one, which has another CSRF token, or its person has another role and other permissions since, whose
+   * tokens the BFF has by the time it answers. Resolves to when they have last proved who they are, in milliseconds, or
+   * to `null`, and leaves everything as it is, when the browser has no session any more or one of somebody else or in
+   * another tenant. Rejects as {@link load} does.
    */
   renew(): Promise<number | null>;
   /**
@@ -129,6 +130,7 @@ interface BffSessionBody {
     readonly contextId?: string;
     readonly memberType?: string;
   };
+  /** Missing while the BFF cannot read them. */
   readonly permissions?: readonly string[];
   readonly contexts?: readonly Partial<BffContextOption>[];
   readonly authentication?: { readonly acr?: string; readonly amr?: readonly string[]; readonly authTime?: string };
@@ -193,15 +195,19 @@ export function createBffSessionAuthState(options: BffSessionAuthStateOptions = 
     }
   }
 
-  /** The browser's session, or `null` when it has none. */
-  async function read(): Promise<BffSessionRecord | null> {
+  /**
+   * The browser's session, or `null` when it has none.
+   *
+   * @param known the permissions that it has for the page when the BFF cannot read them now
+   */
+  async function read(known: readonly string[] = []): Promise<BffSessionRecord | null> {
     const answer = await ask(sessionUrl, {
       method: 'GET',
       cache: 'no-store',
       headers: { Accept: 'application/json' },
     });
     const body = answer.ok ? answer.body as BffSessionBody | null : null;
-    const next = body?.authenticated === true ? fromSession(body) : null;
+    const next = body?.authenticated === true ? fromSession(body, known) : null;
     if (!next && body?.authenticated !== false) {
       throw new BffError('BFF_SESSION_UNAVAILABLE', answer.status);
     }
@@ -220,11 +226,11 @@ export function createBffSessionAuthState(options: BffSessionAuthStateOptions = 
   }
 
   async function renew(): Promise<number | null> {
-    const session = await read();
+    const session = await read(state.activeContext?.permissions);
     if (!session || !isSameContext(state.activeContext, session.state.activeContext)) {
       return null;
     }
-    if (session.csrfToken !== csrf) {
+    if (session.csrfToken !== csrf || !saysTheSame(state, session.state)) {
       takeOver(session);
     }
     return session.provedAt;
@@ -293,14 +299,14 @@ export function createBffSessionAuthState(options: BffSessionAuthStateOptions = 
 }
 
 /** Staff act in the tenant of their session, the platform's administrators in none (super-admin BRX-SA-AUTH-002). */
-function fromSession(body: BffSessionBody): InternalAuthState | null {
+function fromSession(body: BffSessionBody, known: readonly string[]): InternalAuthState | null {
   const subjectId = readText(body.identity?.id);
   const kind = body.context?.kind;
   const tenantId = kind === 'actor' ? readText(body.context?.tenantId) : undefined;
   if (!subjectId || (kind !== 'platform' && !tenantId)) {
     return null;
   }
-  const permissions = (body.permissions ?? []).filter(
+  const permissions = (body.permissions ?? known).filter(
     (permission): permission is string => typeof permission === 'string' && permission.length > 0,
   );
   const memberType = readText(body.context?.memberType);
@@ -338,6 +344,11 @@ function fromSession(body: BffSessionBody): InternalAuthState | null {
 function isSameContext(one: VerifiedAuthContext | null | undefined, other: VerifiedAuthContext | null | undefined): boolean {
   return !!one && !!other && one.kind === other.kind && one.subjectId === other.subjectId
     && one.sessionId === other.sessionId;
+}
+
+/** Whether two sessions of one person give them the same role and permissions, in a tenant of the same name. */
+function saysTheSame(one: InternalAuthState, other: InternalAuthState): boolean {
+  return JSON.stringify([one.user, one.tenant]) === JSON.stringify([other.user, other.tenant]);
 }
 
 function readContexts(value: readonly Partial<BffContextOption>[] | undefined): readonly BffContextOption[] {

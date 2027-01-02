@@ -12,20 +12,13 @@ import { useState } from 'react';
 import { useUI } from '@brix-sdk/runtime-sdk-react';
 import { useInviteMember } from '../hooks/useMemberInvitations';
 import { ChangeDialog } from '../internal/change-dialog';
-import { refusalText, sentTexts } from '../internal/invitation-texts';
-import { memberTypeLabel } from '../internal/member-labels';
+import { invitationRefusal, sentTexts } from '../internal/invitation-texts';
+import { ROLES, memberTypeLabel } from '../internal/member-labels';
 
 /** The plain address, as the server takes it and a browser's own e-mail field, in a domain with a dot. */
 const ADDRESS = new RegExp(
   "^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(\\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*"
   + '@[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$');
-
-/** What each role is for, from the one that may do least. */
-const ROLES: Readonly<Record<string, string>> = {
-  MEMBER: '能用日常功能；成员名单里只看得到自己。',
-  ADMIN: '还能看到全部成员，邀请管理员和成员。',
-  OWNER: '和您一样，什么都能做，包括邀请别的所有者。',
-};
 
 export interface InviteMemberDialogProps {
   /** Whether whoever is signed in may make somebody an owner. */
@@ -58,7 +51,7 @@ export function InviteMemberDialog({ mayAppointOwners, onTried, onClose }: Invit
       effect="系统会给对方寄一封邮件，照着里面的链接做就能加入。"
       confirm="寄出邀请"
       sending={sending}
-      refusal={refusalText(failure)}
+      refusal={invitationRefusal(failure)}
       done={done && sentTexts(done.answer)}
       onConfirm={() => void invite()}
       onClose={onClose}

@@ -10,11 +10,13 @@
 
 import type { HttpCapability } from '@brix-sdk/runtime-sdk-api-web';
 import { PLATFORM_TENANT_API } from '../constants';
-import type { TenantMemberDto, TenantMemberPageDto } from '../types';
+import type { RoleChangeDto, TenantMemberDto, TenantMemberPageDto } from '../types';
 
 export interface TenantMemberRepository {
   /** One page of the members, from 1. It never comes from a cache: somebody may just have joined or left. */
   list(page: number, size: number): Promise<TenantMemberPageDto>;
+  /** Gives a member another role. The server does the same change with the same key once, however often it is sent. */
+  changeRole(change: RoleChangeDto, idempotencyKey: string): Promise<void>;
 }
 
 export function createTenantMemberRepository(http: HttpCapability): TenantMemberRepository {
@@ -33,6 +35,14 @@ export function createTenantMemberRepository(http: HttpCapability): TenantMember
         size: data.size,
         total: data.total,
       };
+    },
+    async changeRole({ memberId, role }, idempotencyKey) {
+      await http.request<void>({
+        url: `${PLATFORM_TENANT_API.MEMBERS}/${encodeURIComponent(memberId)}/role`,
+        method: 'PUT',
+        data: { role },
+        headers: { 'Idempotency-Key': idempotencyKey },
+      });
     },
   };
 }

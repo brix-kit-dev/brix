@@ -124,7 +124,7 @@ class PlatformTenantEndpointContractTest {
             }
         }
         assertEquals(Set.of("platform-tenant.member-invitations.create.v1", "platform-tenant.member-invitations.resend.v1",
-            "platform-tenant.member-invitations.revoke.v1"), asked.keySet());
+            "platform-tenant.member-invitations.revoke.v1", "platform-tenant.members.change-role.v1"), asked.keySet());
         asked.forEach((endpoint, proof) ->
             assertEquals(Map.of("acr", "brix:aal2", "maxAgePolicyRef", "staff-step-up"), proof, endpoint));
     }

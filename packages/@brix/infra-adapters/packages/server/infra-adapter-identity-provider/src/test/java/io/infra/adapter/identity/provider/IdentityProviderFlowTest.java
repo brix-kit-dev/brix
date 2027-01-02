@@ -1002,13 +1002,18 @@ class IdentityProviderFlowTest {
             return claims(authorization);
         }
 
+        static volatile boolean permissionsUnreadable;
+
         /** Answers like the tenant Owner's session endpoint, for the bearer the BFF sends. */
         @GetMapping("/api/tenant/session")
         Map<String, Object> tenantSession(@RequestHeader(value = "Authorization", required = false) String authorization) {
+            if (permissionsUnreadable) {
+                throw new IllegalStateException("the grants cannot be read now");
+            }
             Map<String, Object> claims = claims(authorization);
             java.util.List<String> permissions = switch (String.valueOf(claims.get("mtype"))) {
                 case "MEMBER" -> java.util.List.of("tenant:profile:read", "app-booking:template:read");
-                case "OWNER" -> java.util.List.of("tenant:profile:read", "tenant:member:invite");
+                case "OWNER", "ADMIN" -> java.util.List.of("tenant:profile:read", "tenant:member:invite");
                 default -> throw new IllegalStateException("not a tenant member");
             };
             return Map.of("tenantId", claims.get("tid"), "permissions", permissions);

@@ -249,6 +249,34 @@ describe('going on with another session of the same person', () => {
     expect(changes).toHaveBeenCalledTimes(1);
   });
 
+  it('takes over the role that they have been given meanwhile, with its permissions', async () => {
+    const { state, fetchFn, changes } = await loadedWith(SESSION);
+    fetchFn.mockImplementation(async () => json({
+      ...SESSION, context: { ...SESSION.context, memberType: 'ADMIN' },
+      permissions: ['tenant:member:invite', 'tenant:profile:read'],
+    }));
+
+    expect(await state.renew()).not.toBeNull();
+
+    expect(new AuthCapabilityImpl(state).hasPermission('tenant:member:invite')).toBe(true);
+    expect(state.getAuthState().user?.roles).toEqual(['ADMIN']);
+    expect(changes).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the permissions while the BFF cannot read them, and takes over that there are none', async () => {
+    const { state, fetchFn, changes } = await loadedWith(SESSION);
+    const mayRead = () => new AuthCapabilityImpl(state).hasPermission('tenant:profile:read');
+    fetchFn.mockImplementation(async () => json({ ...SESSION, permissions: undefined }));
+
+    expect(await state.renew()).not.toBeNull();
+    expect(mayRead()).toBe(true);
+    expect(changes).not.toHaveBeenCalled();
+
+    fetchFn.mockImplementation(async () => json({ ...SESSION, permissions: [] }));
+    await state.renew();
+    expect(mayRead()).toBe(false);
+  });
+
   it.each([
     ['of somebody else', ADMINISTRATOR, { ...AGAIN, identity: { id: '22' } }],
     ['of the same person in another tenant', SESSION, {

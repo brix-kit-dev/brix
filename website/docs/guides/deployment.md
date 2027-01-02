@@ -418,7 +418,8 @@ things to set:
 - **One host for a browser's login.** A login or a setup that is under way is in the memory of the host where it began.
   Let the load balancer send each browser to the same host (session affinity), at least for `/auth/**`, `/oauth2/**`
   and `/bff/**`. When that host restarts, whoever was signing in begins again; the consoles' sessions are in Redis and
-  stay.
+  stay. The calls that a page sends at the same time must reach one host for another reason, too: only there do they
+  renew the tokens of their session together. Two hosts would use one refresh token twice, and that ends the login.
 
 ### A Host That Is Lost
 

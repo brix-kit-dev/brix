@@ -838,6 +838,9 @@ class TestCapabilities {
 
         /** Switches the single-tenant staff membership off. */
         volatile boolean active = true;
+        /** The role of that membership, and how often it has changed. */
+        volatile String staffRole = "MEMBER";
+        volatile long staffVersion = 3L;
         /** What an identity may enter cannot be read, or that somebody asked cannot be audited. */
         volatile boolean unavailable;
         /** Set by the tenant Owner's acceptance entry (the test API probe) once it accepted. */
@@ -852,8 +855,8 @@ class TestCapabilities {
         final List<String> reverified = new CopyOnWriteArrayList<>();
 
         TenantMembershipRecord membership() {
-            return new TenantMembershipRecord(7L, TENANT_ID, "clinic", "Clinic", STAFF_ID, "MEMBER", "ACTIVE",
-                    Instant.parse("2026-10-01T00:00:00Z"), CONTEXT_ID, 3L);
+            return new TenantMembershipRecord(7L, TENANT_ID, "clinic", "Clinic", STAFF_ID, staffRole, "ACTIVE",
+                    Instant.parse("2026-10-01T00:00:00Z"), CONTEXT_ID, staffVersion);
         }
 
         private List<TenantMembershipRecord> all() {

@@ -7,12 +7,21 @@ import { useMemo } from 'react';
 import { useHttp } from '@brix-sdk/runtime-sdk-react';
 import type { HttpCapability } from '@brix-sdk/runtime-sdk-api-web';
 import { createTenantMemberRepository } from '../repositories/TenantMemberRepository';
-import type { TenantMemberPageDto } from '../types';
+import type { RoleChangeDto, TenantMemberPageDto } from '../types';
+import { useKeyedWrite, type KeyedWrite } from './useKeyedWrite';
 import { usePagedList, type PagedList } from './usePagedList';
 
-/** ViewModel of the member list (multi-tenant §11.3). */
-export function useTenantMembers(): PagedList<TenantMemberPageDto> {
+/** ViewModels of the member list (multi-tenant §11.3). */
+
+function useMemberRepository() {
   const http = useHttp();
-  const repository = useMemo(() => createTenantMemberRepository(http as unknown as HttpCapability), [http]);
-  return usePagedList(repository.list);
+  return useMemo(() => createTenantMemberRepository(http as unknown as HttpCapability), [http]);
+}
+
+export function useTenantMembers(): PagedList<TenantMemberPageDto> {
+  return usePagedList(useMemberRepository().list);
+}
+
+export function useRoleChange(): KeyedWrite<RoleChangeDto, void> {
+  return useKeyedWrite(useMemberRepository().changeRole);
 }

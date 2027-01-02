@@ -251,28 +251,14 @@ public class TenantMember implements Persistable<Long> {
     }
 
     /**
-     * Checks if this member can manage the target member type.
+     * Gives this member another role. Every token that was issued to them names the former one, and the authorization
+     * version refuses it from now on (multi-tenant {@code BRX-TENANT-AUTHZ-008}).
      *
-     * @param targetType the member type to manage
-     * @return true if this member can manage that type
+     * @param role the new role
      */
-    public boolean canManage(TenantMemberType targetType) {
-        return memberType.canManage(targetType);
-    }
-
-    /**
-     * Promotes this member to a higher role.
-     *
-     * @param newType the new member type
-     * @throws IllegalArgumentException if demotion attempted or invalid type
-     */
-    public void promoteTo(TenantMemberType newType) {
-        if (newType.getPrivilegeLevel() < memberType.getPrivilegeLevel()) {
-            throw new IllegalArgumentException(
-                "Cannot demote using promoteTo. Use demoteTo for demotion."
-            );
-        }
-        this.memberType = newType;
+    public void changeRole(TenantMemberType role) {
+        this.memberType = Objects.requireNonNull(role, "role must not be null");
+        this.authzVersion++;
     }
 
     // ========================================================================

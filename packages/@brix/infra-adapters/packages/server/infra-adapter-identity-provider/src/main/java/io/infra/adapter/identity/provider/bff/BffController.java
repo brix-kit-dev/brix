@@ -1,5 +1,6 @@
 package io.infra.adapter.identity.provider.bff;
 
+import java.text.ParseException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,6 +25,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.nimbusds.jwt.SignedJWT;
+
 import io.infra.adapter.identity.provider.bff.BffSession.TenantContext;
 import io.infra.adapter.identity.provider.support.ContextSwitchIntents;
 import io.infra.adapter.identity.provider.support.Secrets;
@@ -41,7 +44,8 @@ import io.runtime.sdk.capability.TenantAccessCapability.TenantMembershipRecord;
  *       authorization endpoint;</li>
  *   <li>{@code GET /bff/callback} finishes it and opens the session;</li>
  *   <li>{@code GET /bff/session} describes the session: identity, context, the identity's other
- *       Actor contexts, effective permissions, authentication;</li>
+ *       Actor contexts, effective permissions, authentication. Somebody whose role has changed gets the tokens of the
+ *       new one here (multi-tenant §8.2);</li>
  *   <li>{@code POST /bff/switch} re-authorizes silently ({@code prompt=none}) for another Actor
  *       context of the same identity (identity-auth {@code BRX-IA-FLOW-004}, multi-tenant T-26);</li>
  *   <li>{@code POST /bff/logout} ends the BFF session, revokes the refresh token and ends the
@@ -147,15 +151,27 @@ public class BffController {
         if (found.isEmpty()) {
             return Map.of("authenticated", false);
         }
+        String contextId = found.get().contextId();
+        List<TenantMembershipRecord> memberships = activeMemberships(found.get().subject(), request);
+        Optional<TenantMembershipRecord> here =
+                memberships.stream().filter(membership -> membership.contextId().equals(contextId)).findFirst();
+        if (here.isPresent()) {
+            // Whoever has another role since is refused with the token that they have; a new one has the new role.
+            found = bff.renewedUnless(held -> versionIn(held.accessToken()) >= here.get().authzVersion(), found.get(),
+                    request);
+            if (found.isEmpty()) {
+                return Map.of("authenticated", false);
+            }
+        }
         BffSession session = found.get();
         Map<String, Object> context = new LinkedHashMap<>();
         context.put("kind", session.contextKind());
         context.put("tenantId", session.tenantId());
-        context.put("tenantName", session.tenantName());
+        context.put("tenantName", here.map(TenantMembershipRecord::tenantName).orElse(session.tenantName()));
         context.put("contextId", session.contextId());
-        context.put("memberType", session.memberType());
+        context.put("memberType", here.map(TenantMembershipRecord::memberType).orElse(session.memberType()));
         Map<String, Object> body = ConsoleBff.describe(session, context, effectivePermissions(session));
-        body.put("contexts", activeMemberships(session.subject(), request).stream().map(membership -> {
+        body.put("contexts", memberships.stream().map(membership -> {
             Map<String, Object> option = new LinkedHashMap<>();
             option.put("contextId", membership.contextId());
             option.put("memberId", String.valueOf(membership.memberId()));
@@ -169,11 +185,23 @@ public class BffController {
         return body;
     }
 
+    /** The authorization version of the membership that an access token was issued for; none of a member's is 0. */
+    private static long versionIn(String accessToken) {
+        try {
+            Long version = SignedJWT.parse(accessToken).getJWTClaimsSet().getLongClaim("mver");
+            return version == null ? 0 : version;
+        } catch (ParseException e) {
+            return 0;
+        }
+    }
+
     /**
      * The effective permissions of the session's context as the Dispatcher computes them from
      * the Runtime grant table (multi-tenant 5.1 BRX-TENANT-AUTHZ-009). When they cannot be
-     * read, the console gets none: hiding entries is never authorization, so failing closed
-     * only costs convenience.
+     * read, the console is told nothing of them: a page that is open keeps those that it has, and
+     * one that is loaded offers nothing. Hiding entries is never authorization.
+     *
+     * @return {@code null} when they cannot be read now
      */
     private List<String> effectivePermissions(BffSession session) {
         try {
@@ -185,7 +213,7 @@ public class BffController {
             audit.warn("event=identity.bff.permissions_unavailable identity={} error={}",
                     session.subject(), e.getClass().getSimpleName());
         }
-        return List.of();
+        return null;
     }
 
     @PostMapping(path = "/logout", produces = MediaType.APPLICATION_JSON_VALUE)
