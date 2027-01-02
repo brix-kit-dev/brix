@@ -124,7 +124,6 @@ export type {
   // Authentication Capability
   AuthCapability,
   AuthUser,
-  AuthInfo,
   
   // Event Bus Capability
   EventBusCapability,

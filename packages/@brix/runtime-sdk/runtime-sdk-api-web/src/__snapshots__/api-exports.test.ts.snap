@@ -11,7 +11,6 @@ exports[`API Export Stability Tests (Golden File) > should export all expected m
   "HttpCapabilityType",
   "I18nCapabilityType",
   "NavigationCapabilityType",
-  "RouterCapabilityType",
   "TenantCapabilityType",
   "ThemeCapabilityType",
   "UICapabilityType",

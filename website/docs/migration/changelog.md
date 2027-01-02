@@ -1907,6 +1907,12 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **Login and helper types that nothing used in `@brix-sdk/runtime-sdk-api-web`:** `LoginStep` and `TenantOption` with the members `status`,
+  `identityToken` and `tenantOptions` of `LoginResult`; `BaseUser`, `AuthInfo`, `TenantFeature`, `TenantCapabilityConfig`, `CapabilityMetadata`,
+  `SimpleCapabilityProvider`, `RouteChangeListener`, `Optional`, `RequiredFields`, `DeepReadonly`, `ApiResponse`, `ApiError`, `PagedResponse`,
+  `PagedRequest`, and the older names `RouterCapability`, `RouterCapabilityType` and `NavigationOptions`. `@brix-sdk/runtime-sdk-react` passed on
+  `AuthInfo` and does not any more. Whoever belongs to several tenants chooses one on the host's sign-in page. To do: take `NavigationCapability`,
+  `NavigationCapabilityType` and `NavigateOptions`.
 - **Event types that nothing used in `@brix-sdk/runtime-sdk-api-web`, and the event on a failed HTTP call:** `GovernedEventBusCapability`,
   `EventBusCapabilityConfig`, the queue limits (`Backpressure…`), `BaseEvent` and the other types of events, subscriptions and publishing;
   `SYSTEM_HTTP_ERROR_EVENT` with its payload and `HTTP_ERROR_TOAST_DEDUP_WINDOW_MS`; in `@brix-sdk/infra-adapter-http-web` the option `eventBus`

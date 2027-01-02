@@ -27,7 +27,6 @@
  * - event.ts: Event system types
  * - http.ts: HTTP client capability types
  * - auth.ts: Authentication capability types
- * - common.ts: Common utility types and API response types
  *
  * [v3.2.0 Phase 1 Contract Layer Fix]
  * Added the following capability interface type files:
@@ -69,11 +68,6 @@ export * from './http';
 // Authentication Capability Types
 // =========================================
 export * from './auth';
-
-// =========================================
-// Common Utility Types
-// =========================================
-export * from './common';
 
 // =========================================
 // Internationalization Capability Types (v3.2.0 added)

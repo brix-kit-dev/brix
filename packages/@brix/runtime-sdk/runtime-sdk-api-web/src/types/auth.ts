@@ -15,7 +15,7 @@
  */
 /**
  * @file Authentication Capability Type Definitions
- * @description Defines core types for the authentication system, including user info, auth info, permission verification, etc.
+ * @description Defines core types for the authentication system, including user info, login, permission verification, etc.
  * @module @brix-sdk/runtime-sdk-api-web/types/auth
  * @version 3.2.0
  *
@@ -62,26 +62,6 @@ export const AuthSessionInstallProvider = 'brix:auth-session-install' as const;
 // =========================================
 // User Information
 // =========================================
-
-/**
- * Basic User Information
- */
-export interface BaseUser {
-  /** User ID */
-  readonly id: string;
-  /** Username */
-  readonly username: string;
-  /** Email */
-  readonly email?: string;
-  /** Display Name */
-  readonly displayName?: string;
-  /** Avatar URL */
-  readonly avatar?: string;
-  /** Created At */
-  readonly createdAt: string;
-  /** Updated At */
-  readonly updatedAt?: string;
-}
 
 /**
  * Authenticated User Information
@@ -219,39 +199,6 @@ export interface LoginCredentials {
 // =========================================
 
 /**
- * Login Step — mirrors backend {@code LoginStatus}.
- *
- * - `COMPLETE`：登录已完成，已下发 access/refresh token。
- * - `SELECT_TENANT`：身份属于多个租户，前端必须使用 {@link LoginResult.identityToken}
- *   调用 `/api/auth/select-tenant` 完成第二阶段。
- *
- * @since 3.2.0
- */
-export type LoginStep = 'COMPLETE' | 'SELECT_TENANT';
-
-/**
- * Tenant option presented during the SELECT_TENANT step.
- * 字段直接映射后端 {@code TenantOptionDto}（v3.2.0）。
- *
- * @since 3.2.0
- */
-export interface TenantOption {
-  readonly tenantId: string;
-  readonly tenantCode: string;
-  readonly tenantName: string;
-  /** 'actor' = B 端从业者；'subject' = C 端服务对象 */
-  readonly roleType: 'actor' | 'subject';
-  /** Backend role field: memberType or principalType. */
-  readonly role?: string;
-  /** 业务子角色（可选，例如 OWNER / ADMIN / MEMBER） */
-  readonly subRole?: string;
-  /** 最近一次访问该租户的 ISO8601 时间（可选） */
-  readonly lastAccessAt?: string;
-  /** Opaque one-time context selection ticket. */
-  readonly selectionTicket?: string;
-}
-
-/**
  * Login Result
  *
  * <p>Result returned from a login request.</p>
@@ -261,13 +208,6 @@ export interface TenantOption {
 export interface LoginResult {
   /** Whether Login Succeeded */
   readonly success: boolean;
-  /**
-   * Login flow step. When omitted, treat as `COMPLETE` for backward
-   * compatibility. Mirrors backend {@code LoginResponse.status}.
-   *
-   * @since 3.2.0
-   */
-  readonly status?: LoginStep;
   /** User Info (on success) */
   readonly user?: User;
   /** Access Token (on success) */
@@ -284,23 +224,6 @@ export interface LoginResult {
   readonly requireMfa?: boolean;
   /** MFA Session Identifier */
   readonly mfaSession?: string;
-  /**
-   * Short-lived identity token issued for the SELECT_TENANT step. The frontend
-   * MUST submit it as the bearer token for `/api/auth/select-tenant`. Only
-   * present when {@link status} is `SELECT_TENANT`. Mirrors backend
-   * {@code LoginResponse.identityToken}.
-   *
-   * @since 3.2.0
-   */
-  readonly identityToken?: string;
-  /**
-   * Tenant choices for the SELECT_TENANT step. Only present when
-   * {@link status} is `SELECT_TENANT`. Mirrors backend
-   * {@code LoginResponse.tenantOptions}.
-   *
-   * @since 3.2.0
-   */
-  readonly tenantOptions?: readonly TenantOption[];
   /** Identity ID (Snowflake, stringified). Mirrors backend `identityId`. */
   readonly identityId?: string;
   /** Display name resolved from tenant principal or identity username. */
@@ -545,26 +468,6 @@ export interface AuthChangeEvent {
   readonly previousState?: AuthState;
   /** Event Timestamp */
   readonly timestamp: number;
-}
-
-// =========================================
-// Authentication Information
-// =========================================
-
-/**
- * Authentication Information
- *
- * <p>Contains access token and refresh token.</p>
- */
-export interface AuthInfo {
-  /** Access Token */
-  readonly accessToken: string;
-  /** Refresh Token */
-  readonly refreshToken?: string;
-  /** Token Expiration Time (seconds) */
-  readonly expiresIn: number;
-  /** Token Type */
-  readonly tokenType: string;
 }
 
 // =========================================

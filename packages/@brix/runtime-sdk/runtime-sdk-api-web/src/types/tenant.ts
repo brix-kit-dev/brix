@@ -180,27 +180,6 @@ export type CurrentTenantAccessContext =
   | SubjectTenantAccessContext;
 
 // =========================================
-// Tenant Feature Flag
-// =========================================
-
-/**
- * Tenant-specific feature toggle.
- *
- * Features can be enabled/disabled per tenant for gradual rollouts
- * or tiered service offerings.
- */
-export interface TenantFeature {
-  /** Feature key (e.g., 'booking:advanced', 'analytics:export') */
-  readonly key: string;
-
-  /** Whether the feature is enabled for this tenant */
-  readonly enabled: boolean;
-
-  /** Optional feature configuration */
-  readonly config?: Readonly<Record<string, unknown>>;
-}
-
-// =========================================
 // Tenant Capability Contract
 // =========================================
 

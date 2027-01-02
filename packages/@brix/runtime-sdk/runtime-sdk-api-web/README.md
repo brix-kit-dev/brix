@@ -49,9 +49,9 @@ import type {
   EventBusCapability,
   HttpCapability,
   
-  // Common types
+  // What a plugin contributes
   RouteContribution,
-  MenuItem,
+  MenuContribution,
   
   // Context
   RuntimeContext,
@@ -90,7 +90,6 @@ src/
 └── types/                # Type definitions
     ├── auth.ts           # Authentication types
     ├── capability.ts     # Capability contracts
-    ├── common.ts         # Common/shared types
     ├── event.ts          # Event bus types
     ├── http.ts           # HTTP client types
     ├── i18n.ts           # Internationalization types

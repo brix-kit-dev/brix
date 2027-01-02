@@ -15,7 +15,7 @@
  */
 /**
  * @file Navigation-Related Type Definitions
- * @description Defines core types for the navigation system, including navigation options, route change listening, etc.
+ * @description Defines core types for the navigation system, including navigation options, page changes, etc.
  * @module @brix-sdk/runtime-sdk-api-web/types/navigation
  * @version 3.2.0
  *
@@ -317,28 +317,3 @@ export interface NavigationCapability {
    */
   onPageChange?(handler: PageChangeHandler): Unsubscribe;
 }
-
-/**
- * Compatibility alias for older shell code that still refers to Router as the
- * concrete navigation capability. The canonical contract is NavigationCapability.
- */
-export const RouterCapabilityType = NavigationCapabilityType;
-
-/** Compatibility alias for NavigationCapability. */
-export type RouterCapability = NavigationCapability;
-
-/**
- * Navigation Options (Compatibility Alias)
- */
-export type NavigationOptions = NavigateOptions;
-
-// =========================================
-// Route Change Listening
-// =========================================
-
-/**
- * Route Change Listener
- *
- * <p>Used to listen for route change events.</p>
- */
-export type RouteChangeListener = (path: string) => void;

@@ -51,20 +51,6 @@ export enum CapabilityPriority {
 // =========================================
 
 /**
- * Capability Metadata (Simplified)
- */
-export interface CapabilityMetadata {
-  /** Capability Name */
-  readonly name: string;
-  /** Capability Version */
-  readonly version: string;
-  /** Priority */
-  readonly priority: CapabilityPriority;
-  /** Whether Required */
-  readonly required: boolean;
-}
-
-/**
  * Capability ID Type
  *
  * <p>Supports string or Symbol, recommend using Symbol.for() to ensure uniqueness.</p>
@@ -72,7 +58,7 @@ export interface CapabilityMetadata {
 export type CapabilityId = string | symbol;
 
 /**
- * Capability Meta Information (Full Version)
+ * Capability Meta Information
  *
  * <p>Contains complete metadata for capability registration and discovery.</p>
  */
@@ -182,13 +168,6 @@ export interface CapabilityProvider<T = unknown> {
   /** Dispose capability instance (optional) */
   dispose?(): void;
 }
-
-/**
- * Simple Capability Provider
- *
- * <p>Can be the capability instance itself, or a factory function that returns the capability instance.</p>
- */
-export type SimpleCapabilityProvider<T> = T | (() => T);
 
 // =========================================
 // Capability Registration Options

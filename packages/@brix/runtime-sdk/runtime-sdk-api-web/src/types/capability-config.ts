@@ -33,8 +33,8 @@
  * - Interfaces that referenced implementation-layer classes (RouterService, PageRegistry,
  *   etc.) are rewritten to use generic object shapes or callback
  *   signatures so they remain free of implementation-layer imports.
- * - Interfaces that already used pure callback/value types (AuthCapabilityConfig,
- *   TenantCapabilityConfig) are migrated as-is.
+ * - Interfaces that already used pure callback/value types (AuthCapabilityConfig)
+ *   are migrated as-is.
  * - Interfaces that extended implementation-layer config types (I18nStoreConfig,
  *   ThemeStoreConfig) now inline the relevant fields.
  *
@@ -53,11 +53,6 @@ import type {
   VerifiedAuthContext,
   VerifiedSessionState,
 } from './auth';
-import type {
-  ActorTenantAccessContext,
-  CurrentTenantAccessContext,
-  TenantInfo,
-} from './tenant';
 import type { Unsubscribe } from './event';
 import type {
   LanguageBundle,
@@ -283,47 +278,6 @@ export interface I18nCapabilityConfig {
   initialBundles?: LanguageBundle[];
   /** Shared i18n store instance (optional, for store sharing between capabilities) */
   i18nStore?: unknown;
-}
-
-// ============================================================================
-// Tenant Capability Config
-// ============================================================================
-
-/**
- * Configuration for TenantCapabilityImpl.
- *
- * Pure callback-based config — all dependencies are expressed as functions.
- * This interface was already clean and required no abstraction changes.
- *
- * @example
- * ```typescript
- * const tenantCapability = new TenantCapabilityImpl({
- *   getCurrentTenantId: () => jwtService.getTenantIdFromToken(),
- *   getCurrentTenant: () => tenantStore.getCurrentTenant(),
- *   getAvailableTenants: () => tenantStore.getAvailableTenants(),
- *   isFeatureEnabled: (key) => tenantStore.isFeatureEnabled(key),
- *   switchTenant: (id) => tenantService.switchTenant(id),
- * });
- * ```
- * @since 3.2.0
- */
-export interface TenantCapabilityConfig {
-  /** Returns the current tenant ID, null if no tenant context */
-  getCurrentTenantId: () => string | null;
-  /** Returns the full tenant information object */
-  getCurrentTenant: () => TenantInfo | null;
-  /** Returns the current actor/subject access context */
-  getCurrentContext?: () => CurrentTenantAccessContext | null;
-  /** Returns the list of tenants available to the current user */
-  getAvailableTenants: () => readonly TenantInfo[];
-  /** Returns actor contexts that the current identity may switch to */
-  getAvailableContexts?: () => readonly ActorTenantAccessContext[];
-  /** Checks whether a tenant-specific feature is enabled */
-  isFeatureEnabled: (featureKey: string) => boolean;
-  /** Switches the active tenant context (handles token refresh internally) */
-  switchTenant: (tenantId: string) => Promise<void>;
-  /** Switches the active actor context by stable context id */
-  switchContext?: (contextId: string) => Promise<void>;
 }
 
 // ============================================================================
