@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -79,9 +80,11 @@ import io.runtime.sdk.capability.TenantAccessCapability.TenantMembershipRecord;
  *
  * <p>Before a sensitive operation the console has whoever is signed in confirm who they are (root
  * {@code BRX-RS-SECURITY-015}, identity-auth {@code BRX-IA-MFA-004}), in a window of its own and with the same steps,
- * tries and limits. That ends in a new login of the same person in the same tenant. It has its own addresses and its own
- * place in the login session, so that neither it nor a login or an invitation in another tab ever takes what was typed
- * for the other.</p>
+ * tries and limits. That ends in a new login of the same person in the same tenant.</p>
+ *
+ * <p>A login, an invitation and a confirmation may be open in several tabs of one browser. Each has its own addresses and
+ * its own place in the login session, so none of them ever takes what was typed for another. The page of an invitation
+ * or of a confirmation also says which one it shows, for a second one takes the place of the first.</p>
  *
  * @since 3.2.0
  */
@@ -90,6 +93,7 @@ import io.runtime.sdk.capability.TenantAccessCapability.TenantMembershipRecord;
 public class HostedLoginController {
 
     static final String TRANSACTION = HostedLoginController.class.getName() + ".TRANSACTION";
+    static final String INVITATION = HostedLoginController.class.getName() + ".INVITATION";
     static final String CONFIRMATION = HostedLoginController.class.getName() + ".CONFIRMATION";
     private static final Logger audit = LoggerFactory.getLogger("brix.identity.audit");
     private static final String AUTHORIZE_PATH = "/oauth2/authorize";
@@ -111,6 +115,8 @@ public class HostedLoginController {
     static final String STEP_INVITATION_INVALID = "invitation-invalid";
     static final String STEP_INVITATION_SETUP_REQUIRED = "invitation-setup-required";
     static final String INVITATION_NOT_ELIGIBLE = "invitation_not_eligible";
+    /** The page has no invitation any more, and the link opens it anew. */
+    private static final String REOPEN_LINK = "reopen_link";
     /** Nobody confirms anything here: whoever wants to has to go back to the console. */
     static final String STEP_NOT_CONFIRMED = "not-confirmed";
     private static final String PENDING_SETUP = "PENDING_SETUP";
@@ -165,26 +171,24 @@ public class HostedLoginController {
     @GetMapping("/state")
     public LoginStep state(HttpServletRequest request, HttpServletResponse response) {
         Authentication current = contextHolder.getContext().getAuthentication();
-        Optional<LoginTransaction> tx = transaction(request);
-        // An invitation that is being accepted comes before the login that the browser has.
-        boolean accepting = tx.isPresent() && tx.get().invitation() != null;
-        if (!accepting && current instanceof HostedLoginAuthentication login && !revocations.isRevoked(login.getSid())) {
+        if (current instanceof HostedLoginAuthentication login && !revocations.isRevoked(login.getSid())) {
             return new LoginStep(STEP_DONE, csrf(request),
                     continueUrl(request, response, properties.getTenantConsole().getAppPath()), null, null);
         }
+        Optional<LoginTransaction> tx = transaction(request);
         if (tx.isPresent() && STEP_SELECT_TENANT.equals(tx.get().step())) {
             // A reload gets fresh tickets; the earlier ones stop working.
             return new LoginStep(STEP_SELECT_TENANT, csrf(request), null, null, options(tx.get(), request));
         }
-        return new LoginStep(tx.map(LoginTransaction::step).orElse(STEP_IDENTIFY), csrf(request), null, null, null,
-                tx.map(HostedLoginController::summary).orElse(null));
+        return new LoginStep(tx.map(LoginTransaction::step).orElse(STEP_IDENTIFY), csrf(request), null, null, null);
     }
 
     /**
      * Opens the login of an invitation link (identity-auth {@code BRX-IA-ONBOARD-002}).
      * The page sends the token it read from the link's fragment once; the identifier is the invited
      * email. An invitation that can no longer be accepted ends here, before any credential is
-     * asked for. Acceptance itself happens after both factors, in the tenant Owner.
+     * asked for. Acceptance itself happens after both factors, in the tenant Owner. A login that another tab has begun,
+     * and the one that the browser has, stay as they are.
      */
     @PostMapping("/invitation")
     public ResponseEntity<LoginStep> invitation(@RequestBody InvitationRequest body, HttpServletRequest request,
@@ -198,9 +202,9 @@ public class HostedLoginController {
         if (place.isEmpty()) {
             return reply(HttpStatus.TOO_MANY_REQUESTS, STEP_INVITATION_INVALID, "too_many_attempts");
         }
-        Optional<PendingInvitationRecord> found =
+        Optional<PendingInvitationRecord> pending =
                 place.get().judge(() -> tenants.findPendingInvitation(token), Optional::isEmpty);
-        String identifier = found.map(invitation -> normalize(invitation.inviteeEmail())).orElse(null);
+        String identifier = pending.map(record -> normalize(record.inviteeEmail())).orElse(null);
         if (identifier == null) {
             audit.info("event=identity.invitation.invalid source={}", request.getRemoteAddr());
             return reply(HttpStatus.NOT_FOUND, STEP_INVITATION_INVALID, "invitation_invalid");
@@ -209,25 +213,59 @@ public class HostedLoginController {
         if (!invitationLookups.tryAcquire("link|" + Secrets.sha256(token))) {
             return reply(HttpStatus.TOO_MANY_REQUESTS, STEP_INVITATION_INVALID, "too_many_attempts");
         }
-        PendingInvitationRecord invitation = found.get();
-        InvitationSummary summary = new InvitationSummary(invitation.tenantName(), identifier, invitation.kind());
+        PendingInvitationRecord opened = pending.get();
+        LoginTransaction.Invitation invitation = new LoginTransaction.Invitation(token, opened.tenantId(),
+                opened.tenantName(), opened.kind());
         Optional<IdentityRecord> identity = identities.findIdentityByEmail(identifier);
-        LoginCookie.IDENTIFIER.clear(response);
         if (identity.isPresent() && identities.findActivePlatformAdmin(identity.get().id()).isPresent()) {
             // Nobody sent them a setup, and the tenant Owner would refuse them (super-admin BRX-SA-TENANT-002).
-            endTransaction(request);
+            end(request, INVITATION);
             return reply(HttpStatus.CONFLICT, STEP_INVITATION_INVALID, INVITATION_NOT_ELIGIBLE);
         }
         if (identity.isEmpty() || setsUpFirst(identity.get())) {
             // The invitee sets the account up first; completing that setup sends the link anew.
-            endTransaction(request);
-            return ResponseEntity.ok(new LoginStep(STEP_INVITATION_SETUP_REQUIRED, null, null, null, null, summary));
+            end(request, INVITATION);
+            return ResponseEntity.ok(new LoginStep(STEP_INVITATION_SETUP_REQUIRED, null, null, null, null,
+                    summary(invitation, identifier)));
         }
-        request.getSession().setAttribute(TRANSACTION, LoginTransaction.accepting(
-                new LoginTransaction.Invitation(token, invitation.tenantId(), invitation.tenantName(), invitation.kind()),
-                identifier, identity.get().id(), clock.instant()));
+        request.getSession().setAttribute(INVITATION,
+                LoginTransaction.accepting(invitation, identifier, identity.get().id(), clock.instant()));
         audit.info("event=identity.invitation.opened identity={} tenant={}", identity.get().id(), invitation.tenantId());
-        return ResponseEntity.ok(new LoginStep(STEP_PASSWORD, null, null, null, null, summary));
+        return ResponseEntity.ok(new LoginStep(STEP_PASSWORD, null, null, null, null, summary(invitation, identifier)));
+    }
+
+    /** What the page of an invitation goes on with after a reload, when it has no token any more. */
+    @GetMapping("/invitation")
+    public ResponseEntity<LoginStep> invitation(HttpServletRequest request) {
+        return kept(request, INVITATION)
+                .map(tx -> ResponseEntity.ok(new LoginStep(tx.step(), csrf(request), null, null, null,
+                        summary(tx.invitation(), tx.identifier()))))
+                .orElseGet(() -> reply(HttpStatus.NOT_FOUND, STEP_INVITATION_INVALID, REOPEN_LINK));
+    }
+
+    /** The first factor of whoever accepts an invitation. */
+    @PostMapping("/invitation/password")
+    public ResponseEntity<LoginStep> invitationPassword(@RequestBody InvitationPasswordRequest body,
+                                                        HttpServletRequest request, HttpServletResponse response) {
+        return ofInvitation(body == null ? null : body.invitationId(), STEP_PASSWORD, request,
+                tx -> password(tx, body.password(), request, response));
+    }
+
+    /** The second factor of whoever accepts an invitation, which accepts it. */
+    @PostMapping("/invitation/totp")
+    public ResponseEntity<LoginStep> invitationTotp(@RequestBody InvitationTotpRequest body, HttpServletRequest request,
+                                                    HttpServletResponse response) {
+        return ofInvitation(body == null ? null : body.invitationId(), STEP_TOTP, request,
+                tx -> totp(tx, body.code(), request, response));
+    }
+
+    /** The next step of the invitation that the page shows. Another link may have been opened since. */
+    private ResponseEntity<LoginStep> ofInvitation(String invitationId, String step, HttpServletRequest request,
+                                                   Function<LoginTransaction, ResponseEntity<LoginStep>> then) {
+        return kept(request, INVITATION)
+                .filter(tx -> step.equals(tx.step()) && tx.invitation().id().equals(invitationId))
+                .map(then)
+                .orElseGet(() -> reply(HttpStatus.CONFLICT, STEP_INVITATION_INVALID, REOPEN_LINK));
     }
 
     /**
@@ -286,7 +324,7 @@ public class HostedLoginController {
             request.getSession().removeAttribute(CONFIRMATION);
             return reply(HttpStatus.CONFLICT, STEP_NOT_CONFIRMED, "session_changed");
         }
-        return totp(tx, body, request, response);
+        return totp(tx, codeOf(body), request, response);
     }
 
     /** The confirmation of whoever is signed in to the staff console in this browser, before its first factor. */
@@ -310,7 +348,7 @@ public class HostedLoginController {
         if (identifier == null) {
             return reply(HttpStatus.BAD_REQUEST, STEP_IDENTIFY, "invalid_identifier");
         }
-        endTransaction(request);
+        end(request, TRANSACTION);
         LoginCookie.IDENTIFIER.write(response, identifier, properties.getLogin().getTransactionTimeout());
         return reply(HttpStatus.OK, STEP_PASSWORD, null);
     }
@@ -354,7 +392,7 @@ public class HostedLoginController {
         } else {
             step = STEP_TOTP;
         }
-        if (!tx.confirms()) {
+        if (TRANSACTION.equals(placeOf(tx))) {
             LoginCookie.IDENTIFIER.clear(response);
         }
         request.getSession().setAttribute(placeOf(tx), tx.knownAs(identity.id(), step));
@@ -368,10 +406,14 @@ public class HostedLoginController {
         if (found.isEmpty()) {
             return reply(HttpStatus.CONFLICT, currentStep(request), "step_expired");
         }
-        return totp(found.get(), body, request, response);
+        return totp(found.get(), codeOf(body), request, response);
     }
 
-    private ResponseEntity<LoginStep> totp(LoginTransaction tx, TotpRequest body, HttpServletRequest request,
+    private static String codeOf(TotpRequest body) {
+        return body == null ? null : body.code();
+    }
+
+    private ResponseEntity<LoginStep> totp(LoginTransaction tx, String typed, HttpServletRequest request,
                                            HttpServletResponse response) {
         String throttleKey = throttleKey(tx, request);
         String identityKey = String.valueOf(tx.identityId());
@@ -381,7 +423,7 @@ public class HostedLoginController {
             place.ifPresent(SourceRateLimiter.Place::giveBack);
             return reply(HttpStatus.TOO_MANY_REQUESTS, STEP_TOTP, "too_many_attempts");
         }
-        String code = body == null || body.code() == null ? null : body.code().trim();
+        String code = typed == null ? null : typed.trim();
         boolean right = place.get().judge(() -> ofIdentity.get().judge(
                 () -> code != null && identities.verifyTotp(tx.identityId(), code), WRONG), WRONG);
         if (!right) {
@@ -398,8 +440,11 @@ public class HostedLoginController {
         IdentityRecord identity = identities.findIdentityById(tx.identityId())
                 .filter(record -> ACTIVE.equals(record.status())).orElse(null);
         if (identity == null) {
-            request.getSession().removeAttribute(placeOf(tx));
-            return tx.confirms() ? reply(HttpStatus.UNAUTHORIZED, STEP_NOT_CONFIRMED, "not_signed_in")
+            end(request, placeOf(tx));
+            if (tx.confirms()) {
+                return reply(HttpStatus.UNAUTHORIZED, STEP_NOT_CONFIRMED, "not_signed_in");
+            }
+            return tx.invitation() != null ? reply(HttpStatus.UNAUTHORIZED, STEP_INVITATION_INVALID, REOPEN_LINK)
                     : reply(HttpStatus.UNAUTHORIZED, STEP_IDENTIFY, "invalid_credentials");
         }
         tx.authenticated(clock.instant(), Secrets.randomToken(16));
@@ -472,8 +517,12 @@ public class HostedLoginController {
         contexts.saveContext(context, request, response);
         audit.info("event=identity.login.succeeded identity={} tenant={} acr={} source={} purpose={}",
                 identity.id(), membership.tenantId(), authentication.getAcr(), request.getRemoteAddr(), tx.purpose());
-        String next = tx.confirms() ? issuer + CONFIRMED : continueUrl(request, response, NEW_CONSOLE_SESSION);
-        return new LoginStep(STEP_DONE, null, next, null, null);
+        if (TRANSACTION.equals(placeOf(tx))) {
+            return new LoginStep(STEP_DONE, null, continueUrl(request, response, NEW_CONSOLE_SESSION), null, null);
+        }
+        // The console begins a login of its own there, which takes the place of one that another tab has come from.
+        LoginCookie.REQUEST.clear(response);
+        return new LoginStep(STEP_DONE, null, issuer + (tx.confirms() ? CONFIRMED : NEW_CONSOLE_SESSION), null, null);
     }
 
     /**
@@ -493,14 +542,14 @@ public class HostedLoginController {
 
     /**
      * Accepts the invitation of this login through the tenant Owner and completes the login in the
-     * tenant that has invited. A refused invitation ends the login: the page asks for the link anew.
+     * tenant that has invited. A refused one is over: the page asks for the link anew.
      */
     private ResponseEntity<LoginStep> acceptInvitation(LoginTransaction tx, IdentityRecord identity,
                                                        HttpServletRequest request, HttpServletResponse response) {
         LoginTransaction.Invitation invitation = tx.invitation();
         InvitationAcceptance.Outcome outcome = invitations.accept(identity, invitation.token());
         if (!outcome.isAccepted()) {
-            request.getSession().removeAttribute(TRANSACTION);
+            end(request, INVITATION);
             audit.warn("event=identity.invitation.refused identity={} tenant={} reason={}",
                     identity.id(), invitation.tenantId(), outcome.error());
             return reply(HttpStatus.CONFLICT, STEP_INVITATION_INVALID, outcome.error());
@@ -510,7 +559,7 @@ public class HostedLoginController {
                 .filter(record -> ACTIVE.equals(record.status()) && record.contextId() != null);
         if (membership.isEmpty()) {
             // Accepted, but the new context cannot be read yet; a regular login finds it.
-            request.getSession().removeAttribute(TRANSACTION);
+            end(request, INVITATION);
             return ResponseEntity.ok(new LoginStep(STEP_DONE, null, issuer + NEW_CONSOLE_SESSION, null, null));
         }
         return ResponseEntity.ok(complete(tx, identity, membership.get(), request, response));
@@ -539,7 +588,7 @@ public class HostedLoginController {
     /** Starts over with another identifier. */
     @PostMapping("/restart")
     public LoginStep restart(HttpServletRequest request, HttpServletResponse response) {
-        endTransaction(request);
+        end(request, TRANSACTION);
         LoginCookie.IDENTIFIER.clear(response);
         return new LoginStep(STEP_IDENTIFY, null, null, null, null);
     }
@@ -595,10 +644,13 @@ public class HostedLoginController {
                 .map(identifier -> new LoginTransaction(identifier, null, clock.instant(), STEP_PASSWORD)));
     }
 
-    /** What the login session keeps at that place, as long as its time is not over. */
+    /**
+     * What the login session keeps at that place, as long as its time is not over. An older version kept an invitation
+     * where the logins are: it is no login, and its link opens it anew.
+     */
     private Optional<LoginTransaction> kept(HttpServletRequest request, String place) {
         HttpSession session = request.getSession(false);
-        if (session != null && session.getAttribute(place) instanceof LoginTransaction tx) {
+        if (session != null && session.getAttribute(place) instanceof LoginTransaction tx && place.equals(placeOf(tx))) {
             if (!tx.startedAt().plus(properties.getLogin().getTransactionTimeout()).isBefore(clock.instant())) {
                 return Optional.of(tx);
             }
@@ -609,13 +661,16 @@ public class HostedLoginController {
 
     /** Where the login session keeps it. */
     private static String placeOf(LoginTransaction tx) {
-        return tx.confirms() ? CONFIRMATION : TRANSACTION;
+        if (tx.confirms()) {
+            return CONFIRMATION;
+        }
+        return tx.invitation() == null ? TRANSACTION : INVITATION;
     }
 
-    private static void endTransaction(HttpServletRequest request) {
+    private static void end(HttpServletRequest request, String place) {
         HttpSession session = request.getSession(false);
         if (session != null) {
-            session.removeAttribute(TRANSACTION);
+            session.removeAttribute(place);
         }
     }
 
@@ -659,9 +714,8 @@ public class HostedLoginController {
         return ResponseEntity.status(status).body(new LoginStep(step, null, null, error, null));
     }
 
-    private static InvitationSummary summary(LoginTransaction tx) {
-        return tx.invitation() == null ? null : new InvitationSummary(tx.invitation().tenantName(), tx.identifier(),
-                tx.invitation().kind());
+    private static InvitationSummary summary(LoginTransaction.Invitation invitation, String inviteeEmail) {
+        return new InvitationSummary(invitation.id(), invitation.tenantName(), inviteeEmail, invitation.kind());
     }
 
     private record Attempt(IdentityRecord identity, boolean right) {
@@ -683,8 +737,12 @@ public class HostedLoginController {
         }
     }
 
-    /** The invitation a login accepts, as the page shows it: no token, no tenant ID. */
-    public record InvitationSummary(String tenantName, String inviteeEmail, InvitationKind kind) {
+    /**
+     * The invitation a login accepts, as the page shows it: no token, no tenant ID.
+     *
+     * @param id which invitation it is; the page sends it with every step, for by then another link may be open
+     */
+    public record InvitationSummary(String id, String tenantName, String inviteeEmail, InvitationKind kind) {
     }
 
     /**
@@ -700,6 +758,20 @@ public class HostedLoginController {
         @Override
         public String toString() {
             return "InvitationRequest[token=<redacted>]";
+        }
+    }
+
+    public record InvitationPasswordRequest(String invitationId, String password) {
+        @Override
+        public String toString() {
+            return "InvitationPasswordRequest[password=<redacted>]";
+        }
+    }
+
+    public record InvitationTotpRequest(String invitationId, String code) {
+        @Override
+        public String toString() {
+            return "InvitationTotpRequest[code=<redacted>]";
         }
     }
 

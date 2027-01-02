@@ -662,14 +662,12 @@ class IdentityProviderFlowTest {
         assertThat(opened.json().at("/invitation/inviteeEmail").asString()).isEqualTo(TestCapabilities.OWNER_EMAIL);
         assertThat(opened.body()).doesNotContain(String.valueOf(TestCapabilities.NEW_TENANT_ID));
         assertThat(opened.json().at("/invitation/kind").asString()).isEqualTo(kind.name());
-        assertThat(browser.get(ISSUER + "/auth/api/state").json().get("invitation"))
+        assertThat(browser.get(ISSUER + "/auth/api/invitation").json().get("invitation"))
                 .as("a reload keeps the invitation").isEqualTo(opened.json().get("invitation"));
 
-        assertThat(password(browser, csrf, TestCapabilities.STAFF_PASSWORD).json().get("step").asString())
-                .isEqualTo("totp");
+        assertThat(invitationPassword(browser, csrf).json().get("step").asString()).isEqualTo("totp");
         assertThat(api.acceptances).as("nothing is accepted before the second factor").isEmpty();
-        Browser.Response done = browser.post(ISSUER + "/auth/api/totp",
-                "{\"code\":\"" + CODES.incrementAndGet() + "\"}", "X-CSRF-TOKEN", csrf);
+        Browser.Response done = invitationCode(browser, csrf);
         assertThat(done.status()).isEqualTo(200);
         assertThat(done.json().get("step").asString()).isEqualTo("done");
 
@@ -714,13 +712,12 @@ class IdentityProviderFlowTest {
         browser.post(ISSUER + "/auth/api/invitation", "{\"token\":\"" + TestCapabilities.INVITATION_TOKEN + "\"}",
                 "X-CSRF-TOKEN", csrf);
 
-        JsonNode reloaded = browser.get(ISSUER + "/auth/api/state").json();
+        JsonNode reloaded = browser.get(ISSUER + "/auth/api/invitation").json();
         assertThat(reloaded.get("step").asString()).as("the login before is not the one in hand").isEqualTo("password");
         assertThat(reloaded.at("/invitation/tenantName").asString()).isEqualTo("New Clinic");
 
-        password(browser, csrf, TestCapabilities.STAFF_PASSWORD);
-        browser.navigate(browser.post(ISSUER + "/auth/api/totp", "{\"code\":\"" + CODES.incrementAndGet() + "\"}",
-                "X-CSRF-TOKEN", csrf).json().get("continueUrl").asString());
+        invitationPassword(browser, csrf);
+        browser.navigate(invitationCode(browser, csrf).json().get("continueUrl").asString());
         JsonNode session = browser.get(ISSUER + "/bff/session").json();
         assertThat(session.at("/context/tenantId").asString()).isEqualTo(String.valueOf(TestCapabilities.NEW_TENANT_ID));
     }
@@ -745,15 +742,14 @@ class IdentityProviderFlowTest {
                 "X-CSRF-TOKEN", csrf);
         assertThat(unknown.status()).isEqualTo(404);
         assertThat(unknown.json().get("step").asString()).isEqualTo("invitation-invalid");
-        assertThat(password(browser, csrf, TestCapabilities.STAFF_PASSWORD).status())
-                .as("no login was opened").isEqualTo(409);
+        assertThat(invitationPassword(browser, csrf).status()).as("no login was opened").isEqualTo(409);
 
         Browser.Response notSetUp = browser.post(ISSUER + "/auth/api/invitation",
                 "{\"token\":\"" + TestCapabilities.INVITEE_INVITATION_TOKEN + "\"}", "X-CSRF-TOKEN", csrf);
         assertThat(notSetUp.status()).isEqualTo(200);
         assertThat(notSetUp.json().get("step").asString()).as("the invitee sets the account up first")
                 .isEqualTo("invitation-setup-required");
-        assertThat(password(browser, csrf, TestCapabilities.STAFF_PASSWORD).status()).isEqualTo(409);
+        assertThat(invitationPassword(browser, csrf).status()).isEqualTo(409);
         assertThat(api.acceptances).isEmpty();
     }
 
@@ -778,7 +774,7 @@ class IdentityProviderFlowTest {
         for (String closed : List.of("DISABLED", "LOCKED")) {
             identities.inviteeStatus = closed;
             assertThat(stepOfTheInvitation(browser, csrf)).as("no setup is on its way: %s", closed).isEqualTo("password");
-            assertThat(password(browser, csrf, TestCapabilities.STAFF_PASSWORD).status()).as(closed).isEqualTo(401);
+            assertThat(invitationPassword(browser, csrf).status()).as(closed).isEqualTo(401);
         }
     }
 
@@ -799,8 +795,22 @@ class IdentityProviderFlowTest {
         assertThat(refused.status()).isEqualTo(409);
         assertThat(refused.json().get("step").asString()).isEqualTo("invitation-invalid");
         assertThat(refused.json().get("error").asString()).isEqualTo("invitation_not_eligible");
-        assertThat(password(browser, csrf, TestCapabilities.STAFF_PASSWORD).status())
-                .as("no login was opened").isEqualTo(409);
+        assertThat(invitationPassword(browser, csrf).status()).as("no login was opened").isEqualTo(409);
+    }
+
+    /** The first factor, on the page of the invitation that the browser has open. */
+    private static Browser.Response invitationPassword(Browser browser, String csrf) {
+        return browser.post(ISSUER + "/auth/api/invitation/password", "{\"invitationId\":\"" + invitationOf(browser)
+                + "\",\"password\":\"" + TestCapabilities.STAFF_PASSWORD + "\"}", "X-CSRF-TOKEN", csrf);
+    }
+
+    private static Browser.Response invitationCode(Browser browser, String csrf) {
+        return browser.post(ISSUER + "/auth/api/invitation/totp", "{\"invitationId\":\"" + invitationOf(browser)
+                + "\",\"code\":\"" + CODES.incrementAndGet() + "\"}", "X-CSRF-TOKEN", csrf);
+    }
+
+    private static String invitationOf(Browser browser) {
+        return browser.get(ISSUER + "/auth/api/invitation").json().at("/invitation/id").asString();
     }
 
     private static String stepOfTheInvitation(Browser browser, String csrf) {
@@ -810,19 +820,19 @@ class IdentityProviderFlowTest {
     }
 
     @Test
-    void aRefusedAcceptanceEndsTheLoginWithoutALoginSession() {
+    void aRefusedAcceptanceIsOverWithoutALoginSession() {
         Browser browser = new Browser();
         String csrf = startHostedLogin(browser);
         browser.post(ISSUER + "/auth/api/invitation", "{\"token\":\"" + TestCapabilities.TAKEN_INVITATION_TOKEN + "\"}",
                 "X-CSRF-TOKEN", csrf);
-        password(browser, csrf, TestCapabilities.STAFF_PASSWORD);
-        Browser.Response refused = browser.post(ISSUER + "/auth/api/totp",
-                "{\"code\":\"" + CODES.incrementAndGet() + "\"}", "X-CSRF-TOKEN", csrf);
+        invitationPassword(browser, csrf);
+        Browser.Response refused = invitationCode(browser, csrf);
 
         assertThat(refused.status()).isEqualTo(409);
         assertThat(refused.json().get("step").asString()).isEqualTo("invitation-invalid");
         assertThat(refused.json().get("error").asString()).isEqualTo("invitation_taken");
         assertThat(api.acceptances).hasSize(1);
+        assertThat(browser.get(ISSUER + "/auth/api/invitation").status()).as("it is over").isEqualTo(404);
         assertThat(browser.get(ISSUER + "/auth/api/state").json().get("step").asString())
                 .as("no login session was opened").isEqualTo("identify");
     }

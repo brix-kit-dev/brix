@@ -24,7 +24,7 @@ describe('createHostedLoginRepository', () => {
   });
 
   it('reads what an invitation is for, and joins the tenant where it is none that the page knows', async () => {
-    const invitation = { tenantName: 'New Clinic', inviteeEmail: 'someone@clinic.test' };
+    const invitation = { id: 'an invitation', tenantName: 'New Clinic', inviteeEmail: 'someone@clinic.test' };
     for (const [answered, kind] of [['MEMBER', 'MEMBER'], ['FIRST_OWNER', 'FIRST_OWNER'],
       ['PATIENT', 'MEMBER'], [undefined, 'MEMBER']]) {
       const repository = createHostedLoginRepository(vi.fn(async () =>
@@ -32,6 +32,21 @@ describe('createHostedLoginRepository', () => {
 
       expect((await repository.openInvitation('a token')).invitation).toEqual({ ...invitation, kind });
     }
+  });
+
+  it('sends what somebody accepts an invitation with to that invitation, never to the login', async () => {
+    const fetchFn = vi.fn(async () => json({ step: 'totp' }));
+    const repository = createHostedLoginRepository(fetchFn);
+
+    await repository.invitation();
+    await repository.acceptPassword('an invitation', 'a password');
+    await repository.acceptTotp('an invitation', '123456');
+
+    expect(fetchFn.mock.calls.map(([path, init]: any[]) => [init.method, path, init.body])).toEqual([
+      ['GET', '/auth/api/invitation', undefined],
+      ['POST', '/auth/api/invitation/password', '{"invitationId":"an invitation","password":"a password"}'],
+      ['POST', '/auth/api/invitation/totp', '{"invitationId":"an invitation","code":"123456"}'],
+    ]);
   });
 
   it('reads whose confirmation it is', async () => {

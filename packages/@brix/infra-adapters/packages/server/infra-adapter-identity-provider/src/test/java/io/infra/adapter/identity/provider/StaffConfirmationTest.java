@@ -189,14 +189,18 @@ class StaffConfirmationTest {
         if (!invitedFirst) {
             assertThat(stepOf(openInvitation(browser))).isEqualTo("password");
         }
-        assertThat(stepOf(password(browser, TestCapabilities.STAFF_PASSWORD))).isEqualTo("totp");
+        String invitation = "{\"invitationId\":\""
+                + browser.get(ISSUER + "/auth/api/invitation").json().at("/invitation/id").asString() + "\",";
+        assertThat(stepOf(step(browser, "invitation/password",
+                invitation + "\"password\":\"" + TestCapabilities.STAFF_PASSWORD + "\"}"))).isEqualTo("totp");
 
         Browser.Response confirmed = confirmCode(browser);
         assertThat(confirmed.json().get("continueUrl").asString()).endsWith("/bff/login?returnTo=/auth/verified");
         assertThat(tenants.reverified).containsExactly("20 in 42");
         assertThat(tenants.invitationAccepted).as("the window is not where they agree to that").isFalse();
 
-        assertThat(stepOf(code(browser))).as("the tab of the invitation goes on").isEqualTo("done");
+        assertThat(stepOf(step(browser, "invitation/totp", invitation + "\"code\":\"" + CODES.incrementAndGet() + "\"}")))
+                .as("the tab of the invitation goes on").isEqualTo("done");
         assertThat(tenants.invitationAccepted).isTrue();
         assertThat(tenants.reverified).as("and that confirmed nothing").hasSize(1);
     }
@@ -208,6 +212,7 @@ class StaffConfirmationTest {
         Browser browser = signedIn(TestCapabilities.MULTI_EMAIL, "Hospital");
         step(browser, "sign-out", "{}");
         browser.csrf = null;
+        browser.get(browser.get(ISSUER + "/bff/login?returnTo=/tenant/members").location(), "Accept", "text/html");
         if (loginFirst) {
             step(browser, "identify", "{\"identifier\":\"" + TestCapabilities.STAFF_EMAIL + "\"}");
         }
@@ -224,7 +229,8 @@ class StaffConfirmationTest {
         assertThat(stepOf(confirmCode(browser))).as("no choice of a tenant").isEqualTo("done");
         assertThat(tenants.reverified).containsExactly("9 in 43");
 
-        assertThat(code(browser).json().get("continueUrl").asString()).as("the login goes on").doesNotContain("verified");
+        assertThat(code(browser).json().get("continueUrl").asString())
+                .as("the login goes on, by a request that is not over").isEqualTo(ISSUER + "/bff/login");
         assertThat(tenants.reverified).hasSize(1);
     }
 

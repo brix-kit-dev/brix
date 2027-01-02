@@ -9,7 +9,9 @@ import type { HostedSetupRepository } from '../repositories/HostedSetupRepositor
 
 const ORIGIN = 'https://console.example.test';
 
-const INVITATION = { tenantName: 'New Clinic', inviteeEmail: 'owner@clinic.test', kind: 'FIRST_OWNER' as const };
+const INVITATION = {
+  id: 'an invitation', tenantName: 'New Clinic', inviteeEmail: 'owner@clinic.test', kind: 'FIRST_OWNER' as const,
+};
 
 const CONFIRMATION = { account: 'staff@example.test', contextId: 'a context' };
 
@@ -17,6 +19,11 @@ function repository(overrides: Partial<HostedLoginRepository> = {}): HostedLogin
   return {
     state: vi.fn(async (): Promise<LoginStepResponse> => ({ step: 'identify' })),
     openInvitation: vi.fn(async (): Promise<LoginStepResponse> => ({ step: 'password', invitation: INVITATION })),
+    invitation: vi.fn(async (): Promise<LoginStepResponse> => ({ step: 'invitation-invalid', error: 'reopen_link' })),
+    acceptPassword: vi.fn(async (): Promise<LoginStepResponse> => ({ step: 'totp' })),
+    acceptTotp: vi.fn(async (): Promise<LoginStepResponse> => ({
+      step: 'done', continueUrl: `${ORIGIN}/bff/login`,
+    })),
     confirm: vi.fn(async (): Promise<LoginStepResponse> => ({ step: 'password', confirmation: CONFIRMATION })),
     confirmPassword: vi.fn(async (): Promise<LoginStepResponse> => ({ step: 'totp' })),
     confirmTotp: vi.fn(async (): Promise<LoginStepResponse> => ({
@@ -146,9 +153,7 @@ describe('HostedLoginApp', () => {
 
   describe('invitation link (identity-auth BRX-IA-ONBOARD-002)', () => {
     it('signs the invited account in and continues to the console of the new tenant', async () => {
-      const repo = repository({
-        totp: vi.fn(async () => ({ step: 'done' as const, continueUrl: `${ORIGIN}/tenant` })),
-      });
+      const repo = repository();
       const navigate = renderApp(repo, '/auth/invitation', '', 'invitation-token-0123456789');
 
       expect(await screen.findByText('Accept the tenant owner invitation')).toBeTruthy();
@@ -159,9 +164,13 @@ describe('HostedLoginApp', () => {
       expect(document.body.textContent).not.toContain('invitation-token-0123456789');
 
       await enter('Password', 'secret password', 'Sign in');
-      await enter('Verification code', '123456', 'Verify');
-      expect(repo.identify).not.toHaveBeenCalled();
-      await waitFor(() => expect(navigate).toHaveBeenCalledWith(`${ORIGIN}/tenant`));
+      await enter('Verification code', '123 456', 'Verify');
+      await waitFor(() => expect(navigate).toHaveBeenCalledWith(`${ORIGIN}/bff/login`));
+      expect(repo.acceptPassword).toHaveBeenCalledWith('an invitation', 'secret password');
+      expect(repo.acceptTotp).toHaveBeenCalledWith('an invitation', '123456');
+      for (const ofALogin of [repo.identify, repo.password, repo.totp]) {
+        expect(ofALogin).not.toHaveBeenCalled();
+      }
     });
 
     it('says to a later member that they join the tenant, not that they take it over', async () => {
@@ -179,18 +188,22 @@ describe('HostedLoginApp', () => {
 
     it('resumes the invitation of the login session after a reload', async () => {
       const repo = repository({
-        state: vi.fn(async () => ({ step: 'totp' as const, invitation: INVITATION })),
+        // Somebody is signed in already.
+        state: vi.fn(async () => ({ step: 'done' as const, continueUrl: `${ORIGIN}/tenant` })),
+        invitation: vi.fn(async () => ({ step: 'totp' as const, invitation: INVITATION })),
       });
-      renderApp(repo, '/auth/invitation', '', null);
+      const navigate = renderApp(repo, '/auth/invitation', '', null);
 
       expect(await screen.findByText('New Clinic')).toBeTruthy();
-      expect(await screen.findByLabelText('Verification code', { exact: false })).toBeTruthy();
+      await enter('Verification code', '123456', 'Verify');
+      await waitFor(() => expect(repo.acceptTotp).toHaveBeenCalledWith('an invitation', '123456'));
       expect(repo.openInvitation).not.toHaveBeenCalled();
+      expect(navigate).not.toHaveBeenCalledWith(`${ORIGIN}/tenant`);
     });
 
     it('opens the link in hand, whatever invitation the login session holds', async () => {
       const repo = repository({
-        state: vi.fn(async () => ({ step: 'totp' as const, invitation: { ...INVITATION, tenantName: 'Old Clinic' } })),
+        invitation: vi.fn(async () => ({ step: 'totp' as const, invitation: { ...INVITATION, tenantName: 'Old Clinic' } })),
       });
       renderApp(repo, '/auth/invitation', '', 'invitation-token-0123456789');
 
@@ -199,9 +212,9 @@ describe('HostedLoginApp', () => {
       expect(screen.queryByText('Old Clinic')).toBeNull();
     });
 
-    it('asks for the link in the mail when the time for the login is over', async () => {
+    it('asks for the link in the mail when its time is over or another one has been opened', async () => {
       renderApp(repository({
-        password: vi.fn(async () => ({ step: 'identify' as const, error: 'step_expired' })),
+        acceptPassword: vi.fn(async () => ({ step: 'invitation-invalid' as const, error: 'reopen_link' })),
       }), '/auth/invitation', '', 'invitation-token-0123456789');
 
       await enter('Password', 'secret password', 'Sign in');
@@ -211,7 +224,7 @@ describe('HostedLoginApp', () => {
     });
 
     it('does not call an invitation invalid when a reload cannot be answered now', async () => {
-      renderApp(repository({ state: vi.fn(async () => ({ error: 'unavailable' })) }), '/auth/invitation', '', null);
+      renderApp(repository({ invitation: vi.fn(async () => ({ error: 'unavailable' })) }), '/auth/invitation', '', null);
 
       expect(await screen.findByText(/cannot be accepted right now/)).toBeTruthy();
     });

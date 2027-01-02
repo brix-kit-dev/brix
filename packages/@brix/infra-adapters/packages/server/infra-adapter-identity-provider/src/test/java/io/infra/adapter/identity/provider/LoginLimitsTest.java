@@ -267,6 +267,27 @@ class LoginLimitsTest {
         assertThat(code(login, rightCode())).isEqualTo(429);
     }
 
+    /** Nor does the page of an invitation. */
+    @Test
+    void anInvitationHasTheTriesOfALogin() {
+        String address = nextAddress();
+        Browser page = new Browser(address);
+        assertThat(step(page, "invitation", "token", TestCapabilities.INVITATION_TOKEN)).isEqualTo(200);
+        String invitation = page.get(ISSUER + "/auth/api/invitation").json().at("/invitation/id").asString();
+        Browser login = atThePassword(address, TestCapabilities.OWNER_EMAIL);
+        for (int attempt = 1; attempt <= TRIES; attempt++) {
+            assertThat(attempt % 2 == 0 ? password(login, "a guess") : invitationPassword(page, invitation, "a guess"))
+                    .as("password " + attempt).isEqualTo(401);
+        }
+        assertThat(invitationPassword(page, invitation, TestCapabilities.STAFF_PASSWORD)).isEqualTo(429);
+        assertThat(password(login, TestCapabilities.STAFF_PASSWORD)).isEqualTo(429);
+    }
+
+    private static int invitationPassword(Browser browser, String invitation, String password) {
+        return browser.post(ISSUER + "/auth/api/invitation/password", "{\"invitationId\":\"" + invitation
+                + "\",\"password\":\"" + password + "\"}", "X-CSRF-TOKEN", browser.csrf).status();
+    }
+
     /** A number without a unit means milliseconds: no two attempts would be in one window. */
     @Test
     void aHostWhoseWindowLimitsNothingDoesNotStart() {

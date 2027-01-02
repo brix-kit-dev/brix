@@ -71,12 +71,6 @@ export function useHostedLogin(
   const failedStep = kind ? ENDS_AT[kind] : 'identify';
 
   const apply = useCallback((response: LoginStepResponse) => {
-    if (kind === 'invitation' && response.error === 'step_expired') {
-      // A login from here on would be one without the invitation.
-      setStep('invitation-invalid');
-      setError('reopen_link');
-      return;
-    }
     if (response.confirmation) {
       setIdentifier(response.confirmation.account);
       setContextId(response.confirmation.contextId);
@@ -101,23 +95,20 @@ export function useHostedLogin(
       setOptions(response.options);
     }
     setError(response.error ?? null);
-  }, [navigate, origin, kind]);
+  }, [navigate, origin]);
 
   useEffect(() => {
     let active = true;
     const load = async (): Promise<LoginStepResponse> => {
+      if (kind === 'invitation' && !invitationToken) {
+        // A reload has no token any more and resumes the invitation that the login session holds.
+        return repository.invitation();
+      }
       const state = await repository.state();
       if (kind === 'confirmation') {
         return repository.confirm();
       }
-      if (kind !== 'invitation') {
-        return state;
-      }
-      if (invitationToken) {
-        return repository.openInvitation(invitationToken);
-      }
-      // A reload has no token any more and resumes the invitation that the login session holds.
-      return state.invitation ? state : { step: 'invitation-invalid', error: state.step ? 'reopen_link' : state.error };
+      return invitationToken ? repository.openInvitation(invitationToken) : state;
     };
     load()
       .then((response) => {
@@ -157,6 +148,19 @@ export function useHostedLogin(
     });
   }, [guard, apply, kind, repository, contextId]);
 
+  const sendPassword = (value: string) => {
+    if (kind === 'confirmation') {
+      return repository.confirmPassword(contextId ?? '', value);
+    }
+    return kind === 'invitation' ? repository.acceptPassword(invitation?.id ?? '', value) : repository.password(value);
+  };
+  const sendCode = (value: string) => {
+    if (kind === 'confirmation') {
+      return repository.confirmTotp(value);
+    }
+    return kind === 'invitation' ? repository.acceptTotp(invitation?.id ?? '', value) : repository.totp(value);
+  };
+
   return {
     step,
     error,
@@ -169,11 +173,8 @@ export function useHostedLogin(
       setIdentifier(value.trim());
       await run(() => repository.identify(value));
     },
-    password: (value) => run(() => (kind === 'confirmation'
-      ? repository.confirmPassword(contextId ?? '', value) : repository.password(value))),
-    totp: (value) => run(() => (kind === 'confirmation' ? repository.confirmTotp : repository.totp)(
-      value.replace(/\s+/g, ''),
-    )),
+    password: (value) => run(() => sendPassword(value)),
+    totp: (value) => run(() => sendCode(value.replace(/\s+/g, ''))),
     select: (ticket) => run(async () => {
       const response = await repository.select(ticket);
       if (response.error === 'ticket_invalid' || response.error === 'ticket_used') {

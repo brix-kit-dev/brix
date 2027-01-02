@@ -2543,6 +2543,17 @@ All notable changes to Brix Framework are documented here.
 
 ### 🐛 Fixed
 
+- **An invitation is accepted on its own page only** (identity-auth BRX-IA-ONBOARD-002). The page of an invitation and the
+  login page of the same browser shared one place on the server, so that one of them could go on with what the other had
+  begun. Each has its own now, and with two invitations open each page accepts the one that it shows, or asks for its
+  link again.
+  - The page of an invitation uses `GET /auth/api/invitation`, `POST /auth/api/invitation/password` and
+    `POST /auth/api/invitation/totp`; `/auth/api/password` and `/auth/api/totp` are for a login alone, and
+    `/auth/api/state` no longer speaks of an invitation. The tries and their limits are as before.
+  - Whoever has accepted an invitation lands on the home page of the console, in the tenant that they have joined. It was
+    the page that another tab of the browser was signing in for, if there was one.
+  - To do in a host: nothing. A page of an invitation that is open during the upgrade, and one that an older host behind
+    the same address answers, cannot be finished: open the link in the mail again once every host is new.
 - **The MUI adapter is type-checked again** (frontend BRX-FE-UI-001). `infra-adapter-ui-mui` had 22 type errors and was
   left out of `pnpm run typecheck`. Behind some of them were faults of the components: `Tabs` broke when extra content
   was given for the left side only, an inline `Form` had gaps of 128 pixels instead of 16, and a `ListItem` that cannot

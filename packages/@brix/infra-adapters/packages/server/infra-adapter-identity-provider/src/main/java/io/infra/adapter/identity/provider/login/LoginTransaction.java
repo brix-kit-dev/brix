@@ -156,9 +156,14 @@ final class LoginTransaction implements Serializable {
      * @param token raw token of the invitation link
      * @param tenantId tenant that has invited
      * @param tenantName its name, shown on the page
-     * @param kind what accepting it does; {@code null} in a login that an older version opened, a first owner's
+     * @param kind what accepting it does
      */
     record Invitation(String token, Long tenantId, String tenantName, InvitationKind kind) implements Serializable {
+
+        /** Which invitation it is, for the page that shows it; nobody gets the token back from it. */
+        String id() {
+            return Secrets.sha256(token);
+        }
 
         @Override
         public String toString() {

@@ -20,6 +20,8 @@ export type LoginStepName =
 
 /** The invitation a login accepts, as the API shows it: no token, no tenant ID. */
 export interface InvitationSummary {
+  /** Which invitation it is: another tab may have opened another one since. */
+  readonly id: string;
   readonly tenantName: string;
   readonly inviteeEmail: string;
   /** A first owner takes the tenant over, a later member joins it. A kind that this page does not know reads as the second. */
@@ -53,6 +55,11 @@ export interface HostedLoginRepository {
   state(): Promise<LoginStepResponse>;
   /** Opens the login of an invitation link; the token is sent this once. */
   openInvitation(token: string): Promise<LoginStepResponse>;
+  /** The invitation that the login session holds, for a page that was loaded anew. */
+  invitation(): Promise<LoginStepResponse>;
+  /** The steps of that invitation, which a login in another tab has no part in. */
+  acceptPassword(invitationId: string, password: string): Promise<LoginStepResponse>;
+  acceptTotp(invitationId: string, code: string): Promise<LoginStepResponse>;
   /** Whose confirmation it is: that of whoever is signed in to the console. */
   confirm(): Promise<LoginStepResponse>;
   /** The steps of that confirmation, which a login in another tab has no part in. */
@@ -130,6 +137,9 @@ export function createHostedLoginRepository(
   return {
     state: () => call('/state', 'GET'),
     openInvitation: (token) => call('/invitation', 'POST', { token }),
+    invitation: () => call('/invitation', 'GET'),
+    acceptPassword: (invitationId, password) => call('/invitation/password', 'POST', { invitationId, password }),
+    acceptTotp: (invitationId, code) => call('/invitation/totp', 'POST', { invitationId, code }),
     confirm: () => call('/verify', 'POST', {}),
     confirmPassword: (contextId, password) => call('/verify/password', 'POST', { contextId, password }),
     confirmTotp: (code) => call('/verify/totp', 'POST', { code }),
@@ -146,6 +156,7 @@ function readInvitation(value: unknown): InvitationSummary | undefined {
   const invitation = value as Record<string, unknown> | null | undefined;
   return typeof invitation?.tenantName === 'string' && typeof invitation.inviteeEmail === 'string'
     ? {
+      id: typeof invitation.id === 'string' ? invitation.id : '',
       tenantName: invitation.tenantName,
       inviteeEmail: invitation.inviteeEmail,
       kind: invitation.kind === 'FIRST_OWNER' ? 'FIRST_OWNER' : 'MEMBER',

@@ -225,8 +225,8 @@ class AnonymousCallersTest {
         assertThat(longest).hasSize(16 * 1024);
         assertThat(browser.post(ISSUER + "/bff/switch", longest).status()).as("no session").isEqualTo(401);
         assertThat(browser.post(ISSUER + "/bff/switch", longest + " ").status()).isEqualTo(413);
-        for (String step : List.of("invitation", "identify", "password", "totp", "select", "setup/start",
-                "setup/password", "setup/complete")) {
+        for (String step : List.of("invitation", "invitation/password", "invitation/totp", "identify", "password", "totp",
+                "select", "setup/start", "setup/password", "setup/complete")) {
             assertThat(browser.post(ISSUER + "/auth/api/" + step, longest + " ", "X-CSRF-TOKEN", browser.csrf).status())
                     .as(step).isEqualTo(413);
         }

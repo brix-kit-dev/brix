@@ -24,7 +24,7 @@ import io.runtime.sdk.capability.NotificationRequest;
 
 /**
  * The mail that brings an invitee the link, the first owner and every later member. The link is nowhere else: the
- * database keeps the hash of its token, and no answer, log or audit record has either (multi-tenant §5.7 rule 4).
+ * database keeps the hash of its token, and no answer, log or audit record has the token (multi-tenant §5.7 rule 4).
  */
 final class InvitationMail {
 
