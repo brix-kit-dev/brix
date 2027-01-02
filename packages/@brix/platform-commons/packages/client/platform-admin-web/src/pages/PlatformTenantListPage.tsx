@@ -35,20 +35,23 @@ import {
   PLATFORM_TENANT_STATUS,
   type PlatformTenantStatus,
 } from '../constants';
-import { I18N_KEYS, I18N_NAMESPACE, makeT } from '../i18n';
+import { I18N_KEYS, I18N_NAMESPACE, makeT, type I18nTuple } from '../i18n';
 import type {
   FirstOwnerInvitationDto,
   InstallationQuotaDto,
   PlatformTenantDto,
 } from '../types';
 
-const STATUS_FILTER_OPTIONS = [
-  { value: '', label: '— Any —' },
-  ...Object.values(PLATFORM_TENANT_STATUS).map((v) => ({
-    value: v,
-    label: v,
-  })),
-];
+const TEXTS = I18N_KEYS.tenant;
+
+const STATUS_TEXTS: Readonly<Record<PlatformTenantStatus, I18nTuple>> = {
+  PENDING_ACTIVATION: TEXTS.statusPending,
+  TRIAL: TEXTS.statusTrial,
+  ACTIVE: TEXTS.statusActive,
+  DISABLED: TEXTS.statusDisabled,
+  ARCHIVED: TEXTS.statusArchived,
+  DELETED: TEXTS.statusDeleted,
+};
 
 function badgeKind(status: PlatformTenantStatus) {
   switch (status) {
@@ -72,15 +75,6 @@ function formatNullable(value: string | number | null | undefined): string {
 function formatQuota(tenant: PlatformTenantDto): string {
   if (tenant.quotaUsed === null && tenant.quotaLimit === null) return '—';
   return `${formatNullable(tenant.quotaUsed)} / ${formatNullable(tenant.quotaLimit)}`;
-}
-
-function firstOwnerStatusLabel(
-  tenant: PlatformTenantDto,
-  invitation?: FirstOwnerInvitationDto,
-): string {
-  if (tenant.status !== PLATFORM_TENANT_STATUS.PENDING_ACTIVATION) return '—';
-  if (invitation?.status) return `FIRST_OWNER ${invitation.status}`;
-  return 'awaiting first owner';
 }
 
 export function formatInstallationQuotaUsage(
@@ -134,6 +128,11 @@ export function PlatformTenantListPage(): JSX.Element {
   const [createOpen, setCreateOpen] = useState(false);
   const [searchText, setSearchText] = useState('');
 
+  const statusOptions = [
+    { value: '', label: tt(TEXTS.anyStatus) },
+    ...Object.values(PLATFORM_TENANT_STATUS).map((value) => ({ value, label: tt(STATUS_TEXTS[value]) })),
+  ];
+
   const canUpdate = hasPermission(
     PLATFORM_ADMIN_PERMISSIONS.TENANT_UPDATE_STATUS,
   );
@@ -170,8 +169,8 @@ export function PlatformTenantListPage(): JSX.Element {
   return (
     <AdminPageShell>
       <PageHeader
-        title={tt(I18N_KEYS.tenant.listTitle)}
-        subtitle={tt(I18N_KEYS.tenant.listSubtitle)}
+        title={tt(TEXTS.listTitle)}
+        subtitle={tt(TEXTS.listSubtitle)}
         actions={
           <div style={{ display: 'flex', gap: t.space.xs }}>
             {canCreate && (
@@ -180,7 +179,7 @@ export function PlatformTenantListPage(): JSX.Element {
                 onClick={() => setCreateOpen(true)}
                 data-testid="platform-tenant-create"
               >
-                {tt(I18N_KEYS.tenant.createBtn)}
+                {tt(TEXTS.createBtn)}
               </Button>
             )}
             <Button
@@ -197,27 +196,27 @@ export function PlatformTenantListPage(): JSX.Element {
       <SummaryGrid
         items={[
           {
-            label: tt(I18N_KEYS.tenant.summaryTotal),
+            label: tt(TEXTS.summaryTotal),
             value: list.data?.totalElements ?? '—',
             tone: 'brand',
           },
           {
-            label: tt(I18N_KEYS.tenant.summaryActive),
+            label: tt(TEXTS.summaryActive),
             value: activeCount,
             tone: 'success',
           },
           {
-            label: tt(I18N_KEYS.tenant.summaryDisabled),
+            label: tt(TEXTS.summaryDisabled),
             value: disabledCount,
             tone: disabledCount > 0 ? 'warning' : 'neutral',
           },
           {
-            label: '配额使用',
+            label: tt(TEXTS.summaryQuota),
             value: quotaUsage,
             tone: quotaFull ? 'warning' : 'neutral',
           },
           {
-            label: 'License 状态',
+            label: tt(TEXTS.summaryLicensed),
             value: licenseCount > 0 ? licenseCount : '—',
             tone: licenseCount > 0 ? 'info' : 'neutral',
           },
@@ -228,8 +227,8 @@ export function PlatformTenantListPage(): JSX.Element {
         <div style={{ flex: '1 1 280px' }}>
           <Input
             type="search"
-            label={tt(I18N_KEYS.tenant.searchLabel)}
-            placeholder={tt(I18N_KEYS.tenant.searchPlaceholder)}
+            label={tt(TEXTS.searchLabel)}
+            placeholder={tt(TEXTS.searchPlaceholder)}
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
             fullWidth
@@ -238,8 +237,8 @@ export function PlatformTenantListPage(): JSX.Element {
         </div>
         <div style={{ minWidth: 220 }}>
           <Select
-            label={tt(I18N_KEYS.tenant.filterStatus)}
-            options={STATUS_FILTER_OPTIONS}
+            label={tt(TEXTS.filterStatus)}
+            options={statusOptions}
             value={list.query.status ?? ''}
             onChange={(v) =>
               list.setQuery({
@@ -260,7 +259,7 @@ export function PlatformTenantListPage(): JSX.Element {
           onClick={applySearch}
           data-testid="platform-tenant-search-apply"
         >
-          {tt(I18N_KEYS.tenant.applyFilters)}
+          {tt(TEXTS.applyFilters)}
         </Button>
       </ToolbarPanel>
 
@@ -280,58 +279,43 @@ export function PlatformTenantListPage(): JSX.Element {
             columns={[
               {
                 key: 'code',
-                header: tt(I18N_KEYS.tenant.colCode),
+                header: tt(TEXTS.colCode),
                 render: (r) => r.code,
               },
               {
                 key: 'name',
-                header: tt(I18N_KEYS.tenant.colName),
+                header: tt(TEXTS.colName),
                 render: (r) => r.name,
               },
               {
                 key: 'status',
-                header: tt(I18N_KEYS.tenant.colStatus),
-                render: (r) => (
-                  <div style={{ display: 'grid', gap: 4, minWidth: 150 }}>
-                    <StatusBadge kind={badgeKind(r.status)}>{r.status}</StatusBadge>
-                    {r.status === PLATFORM_TENANT_STATUS.PENDING_ACTIVATION ? (
-                      <span
-                        style={{
-                          color: t.colors.text.secondary,
-                          fontSize: t.typography.labelSmall.fontSize,
-                          lineHeight: t.typography.labelSmall.lineHeight,
-                        }}
-                      >
-                        {firstOwnerStatusLabel(r, firstOwnerInvitations[r.id])}
-                      </span>
-                    ) : null}
-                  </div>
-                ),
+                header: tt(TEXTS.colStatus),
+                render: (r) => <StatusBadge kind={badgeKind(r.status)}>{tt(STATUS_TEXTS[r.status])}</StatusBadge>,
               },
               {
                 key: 'quota',
-                header: '配额',
+                header: tt(TEXTS.colQuota),
                 render: (r) => formatQuota(r),
               },
               {
                 key: 'license',
-                header: 'License',
+                header: tt(TEXTS.colLicense),
                 render: (r) => formatNullable(r.licenseStatus),
               },
               {
                 key: 'defaults',
-                header: '默认配置',
+                header: tt(TEXTS.colDefaults),
                 render: (r) => (
                   <div style={{ display: 'grid', gap: 2, minWidth: 160 }}>
-                    <span>Locale: {formatNullable(r.defaultLocale)}</span>
-                    <span>Timezone: {formatNullable(r.defaultTimezone)}</span>
-                    <span>Theme: {formatNullable(r.defaultTheme)}</span>
+                    <span>{tt(TEXTS.defaultLocale, { value: formatNullable(r.defaultLocale) })}</span>
+                    <span>{tt(TEXTS.defaultTimezone, { value: formatNullable(r.defaultTimezone) })}</span>
+                    <span>{tt(TEXTS.defaultTheme, { value: formatNullable(r.defaultTheme) })}</span>
                   </div>
                 ),
               },
               {
                 key: 'createdAt',
-                header: tt(I18N_KEYS.tenant.colCreatedAt),
+                header: tt(TEXTS.colCreatedAt),
                 render: (r) => new Date(r.createdAt).toLocaleString(),
               },
               {
@@ -360,7 +344,7 @@ export function PlatformTenantListPage(): JSX.Element {
                           }}
                         >
                           <Icon name="person_add" size={18} />
-                          <span>邀请租户管理员</span>
+                          <span>{tt(TEXTS.invite)}</span>
                         </span>
                       </Button>,
                     );

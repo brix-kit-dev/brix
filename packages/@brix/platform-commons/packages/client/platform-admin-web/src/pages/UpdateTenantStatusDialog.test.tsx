@@ -105,6 +105,12 @@ describe('a tenant goes out of use and comes back', () => {
     expect([buttons('Acme'), buttons('旧诊所')]).toEqual([[], []]);
   });
 
+  it('says in words how each tenant is, not in the codes of the server', async () => {
+    await open();
+    expect([ACME, CLOSED, WAITS].map(({ name }) => within(row(name)).getAllByRole('cell')[2].textContent))
+      .toEqual(['在用', '已停用', '等第一位所有者']);
+  });
+
   it('takes one out of use with the reason, and looks at the tenants and the quota again', async () => {
     tenants.updateStatus.mockResolvedValue(undefined);
     await open();

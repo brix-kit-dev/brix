@@ -8,6 +8,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ChangeEventHandler, ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { PLATFORM_ADMIN_ZH_CN } from '../locales/zh-CN';
 import { FirstOwnerInvitationDialog } from './FirstOwnerInvitationDialog';
 import type { FirstOwnerInvitationDto, PlatformTenantDto } from '../types';
 
@@ -20,7 +21,7 @@ const invitationMocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@brix-sdk/runtime-sdk-react', () => ({
-  useI18n: () => ({ t: (_key: string, fallback: string) => fallback }),
+  useI18n: () => ({ t: (key: string) => PLATFORM_ADMIN_ZH_CN.resources[key] ?? key }),
   useTheme: () => ({ tokens: designTokens() }),
 }));
 
@@ -81,9 +82,7 @@ describe('FirstOwnerInvitationDialog', () => {
       />,
     );
 
-    expect(screen.getByLabelText('Invitee email')).toBeTruthy();
-    expect(screen.getByLabelText('Locale')).toBeTruthy();
-    expect(screen.queryByLabelText('Invitation entry URL')).toBeNull();
+    expect(screen.getAllByRole('textbox').map((each) => each.getAttribute('aria-label'))).toEqual(['对方的邮箱', '信的语言（选填）']);
   });
 
   it('says what to do when the address is a platform administrator\'s', () => {
@@ -96,12 +95,12 @@ describe('FirstOwnerInvitationDialog', () => {
     const dialog = <FirstOwnerInvitationDialog open tenant={tenant()} onClose={vi.fn()} />;
     const { rerender } = render(dialog);
     // With an invitation there is no address to type until it is revoked.
-    expect(screen.getByText(/belongs to a platform administrator.*invitation already, revoke it first.*invite another address/)).toBeTruthy();
+    expect(screen.getByText(/它是一位平台管理员的.*已经有邀请，请先撤销，再邀请别的邮箱/)).toBeTruthy();
     expect(screen.queryByText(/HTTP 409/)).toBeNull();
 
     invitationMocks.error = Object.assign(new Error('HTTP 503: '), { name: 'HttpError', status: 503 });
     rerender(<FirstOwnerInvitationDialog open tenant={{ ...tenant() }} onClose={vi.fn()} />);
-    expect(screen.getByText(/^The server could not do this\./)).toBeTruthy();
+    expect(screen.getByText(/^服务器没有做成/)).toBeTruthy();
     invitationMocks.error = null;
   });
 
@@ -110,20 +109,22 @@ describe('FirstOwnerInvitationDialog', () => {
     const dialog = (status: string) => (
       <FirstOwnerInvitationDialog open tenant={tenant()} onClose={vi.fn()} currentInvitation={invitation(status)} />
     );
-    const address = () => screen.getByLabelText<HTMLInputElement>('Invitee email');
+    const address = () => screen.getByLabelText<HTMLInputElement>('对方的邮箱');
     const { rerender } = render(dialog('PENDING'));
     expect([address().value, address().disabled]).toEqual(['first@example.test', true]);
-    expect(screen.getByText('Resend invitation')).toBeTruthy();
-    expect(screen.getByText('Revoke current invitation')).toBeTruthy();
+    expect(screen.getByText('再寄一次')).toBeTruthy();
+    expect(screen.getByText('撤销这个邀请')).toBeTruthy();
+    expect(screen.getByText(/^邀请已经寄出，在等对方接受。链接到 .+ 为止有效。$/)).toBeTruthy();
 
     // The server names the latest invitation whatever became of it. An operator who makes somebody an administrator
     // again ends theirs.
     rerender(dialog('REVOKED'));
     expect([address().value, address().disabled]).toEqual(['', false]);
-    expect(screen.queryByText('Revoke current invitation')).toBeNull();
+    expect(screen.queryByText('撤销这个邀请')).toBeNull();
+    expect(screen.getByText('上一个邀请已经撤销，可以再邀请对方，或者邀请别人。')).toBeTruthy();
     fireEvent.change(address(), { target: { value: 'second@example.test' } });
-    fireEvent.click(screen.getByText('Send invitation'));
-    expect(invitationMocks.create).toHaveBeenCalledWith('tenant-42', { inviteeEmail: 'second@example.test', locale: 'en-US' });
+    fireEvent.click(screen.getByText('寄出邀请'));
+    expect(invitationMocks.create).toHaveBeenCalledWith('tenant-42', { inviteeEmail: 'second@example.test', locale: undefined });
     expect(invitationMocks.resend).not.toHaveBeenCalled();
   });
 });

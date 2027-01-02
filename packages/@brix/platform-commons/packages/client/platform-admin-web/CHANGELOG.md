@@ -12,8 +12,8 @@ All notable changes to this package are documented here.
   take it. What a message says takes a click of its own and `platform:message:read-payload`; it is shown as the text the
   server gives, and where the server left a value out the page says so. The page changes nothing and asks again only when
   somebody does: each look is in the platform audit.
-- `PLATFORM_ADMIN_ZH_CN`, the Chinese texts of that page, of the page of the administrators and of the errors, for a host
-  to hand to its i18n capability. Without it they are in English, as the other pages are.
+- `PLATFORM_ADMIN_ZH_CN`, the Chinese texts of that page, of the pages of the administrators and of the tenants and of the
+  errors, for a host to hand to its i18n capability. Without it they are in English, as the other pages are.
 
 ### Changed
 
@@ -31,6 +31,8 @@ All notable changes to this package are documented here.
   says what happens at once and asks why, and only a tenant in use or out of use has a button.
   `PlatformTenantRepository.updateStatus` takes an `Idempotency-Key` last, which `useUpdateTenantStatus` keeps for a retry
   of the same form, and both answer nothing; `UpdateTenantStatusRequest` is `status`, `ACTIVE` or `DISABLED`, and `reason`.
+- The page of the tenants says a tenant's state in words, not by the server's name for it. The language of the mail to a
+  first owner is left to the host unless somebody types one; it was `en-US`.
 - Tables, the tags of a state, what a page shows while it loads, when it is empty and when it failed, and what the guards
   say come from the UI adapter of the host; the package drew its own. On a phone a row is still a card.
 - The audit log names the first tenant of a record that concerns many, says how many more there are, and unfolds them:
