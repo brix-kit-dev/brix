@@ -1827,6 +1827,11 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **Five web adapters that nothing used:** `@brix-sdk/infra-adapter-mf-web` (Module Federation), `-iframe-web`, `-router-web`
+  (React Router), `-state-web` (Zustand) and `-native-web`. No console, sign-in page or scaffold template imported them, and
+  npm has none of them. The contracts stay in `@brix-sdk/runtime-sdk-api-web`. To do in a host that used one from the
+  sources: routes come from the host's composition; `react-router-dom` and `zustand` come from `@brix-sdk/shared-runtime-web`;
+  a host that loads plugins at run time writes its own `PluginLoaderCapability`.
 - **`@brix-sdk/infra-adapter-ui-native`.** MUI is the one implementation of the components behind `useUI()`:
   `@brix-sdk/infra-adapter-ui-mui`. To do in a host that gave its pages the native adapter: give them `createMuiUIAdapter`
   and, for its tokens, `MuiDesignTokenResolver`. Pages do not change. Whoever wants another library behind the pages writes

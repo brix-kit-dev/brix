@@ -8,16 +8,7 @@
   ],
   "commit": false,
   "fixed": [],
-  "linked": [
-    [
-      "@brix/infra-adapter-http-web",
-      "@brix/infra-adapter-iframe-web",
-      "@brix/infra-adapter-mf-web",
-      "@brix/infra-adapter-native-web",
-      "@brix/infra-adapter-router-web",
-      "@brix/infra-adapter-state-web"
-    ]
-  ],
+  "linked": [],
   "access": "public",
   "baseBranch": "main",
   "updateInternalDependencies": "patch",

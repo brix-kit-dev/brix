@@ -23,11 +23,6 @@ packages:
   # Infrastructure Adapters - Concrete capability implementations
   - 'packages/@brix/infra-adapters'                                       # Root package
   - 'packages/@brix/infra-adapters/packages/web/infra-adapter-http-web'   # HTTP runtime
-  - 'packages/@brix/infra-adapters/packages/web/infra-adapter-mf-web'     # Module Federation
-  - 'packages/@brix/infra-adapters/packages/web/infra-adapter-iframe-web' # iframe isolation
-  - 'packages/@brix/infra-adapters/packages/web/infra-adapter-native-web' # Native import
-  - 'packages/@brix/infra-adapters/packages/web/infra-adapter-router-web' # React Router
-  - 'packages/@brix/infra-adapters/packages/web/infra-adapter-state-web'  # Zustand state
   - 'packages/@brix/infra-adapters/packages/web/infra-adapter-ui-mui'     # MUI adapter
   - 'packages/@brix/infra-adapters/packages/mobile/infra-adapter-module-mobile'     # RN module
   - 'packages/@brix/infra-adapters/packages/mobile/infra-adapter-navigation-mobile' # RN navigation

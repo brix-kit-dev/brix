@@ -26,16 +26,11 @@ Packages must be published in dependency order:
 | @brix-sdk/runtime-orchestrator-web | 1.0.0 | �?| packages/@brix/runtime-sdk/runtime-orchestrator-web |
 | @brix-sdk/shared-runtime-web | 1.0.0 | �?| packages/@brix/shared-runtime/shared-runtime-web |
 
-### Phase 2: Infrastructure Adapters - Web (8 packages)
+### Phase 2: Infrastructure Adapters - Web (2 packages)
 
 | Package | Version | Status | Path |
 |---------|---------|--------|------|
 | @brix-sdk/infra-adapter-http-web | 1.0.0 | �?| packages/@brix/infra-adapters/packages/web/infra-adapter-http-web |
-| @brix-sdk/infra-adapter-iframe-web | 1.0.0 | �?| packages/@brix/infra-adapters/packages/web/infra-adapter-iframe-web |
-| @brix-sdk/infra-adapter-mf-web | 1.0.0 | �?| packages/@brix/infra-adapters/packages/web/infra-adapter-mf-web |
-| @brix-sdk/infra-adapter-native-web | 1.0.0 | �?| packages/@brix/infra-adapters/packages/web/infra-adapter-native-web |
-| @brix-sdk/infra-adapter-router-web | 1.0.0 | �?| packages/@brix/infra-adapters/packages/web/infra-adapter-router-web |
-| @brix-sdk/infra-adapter-state-web | 1.0.0 | �?| packages/@brix/infra-adapters/packages/web/infra-adapter-state-web |
 | @brix-sdk/infra-adapter-ui-mui | 1.0.0 | �?| packages/@brix/infra-adapters/packages/web/infra-adapter-ui-mui |
 
 ### Phase 3: Platform Capabilities (10 packages)
@@ -81,11 +76,6 @@ cd d:\1.Sources\brix\packages\@brix\shared-runtime\shared-runtime-web; npm publi
 
 # Phase 2: Infrastructure Adapters
 cd d:\1.Sources\brix\packages\@brix\infra-adapters\packages\web\infra-adapter-http-web; npm publish --access public
-cd d:\1.Sources\brix\packages\@brix\infra-adapters\packages\web\infra-adapter-iframe-web; npm publish --access public
-cd d:\1.Sources\brix\packages\@brix\infra-adapters\packages\web\infra-adapter-mf-web; npm publish --access public
-cd d:\1.Sources\brix\packages\@brix\infra-adapters\packages\web\infra-adapter-native-web; npm publish --access public
-cd d:\1.Sources\brix\packages\@brix\infra-adapters\packages\web\infra-adapter-router-web; npm publish --access public
-cd d:\1.Sources\brix\packages\@brix\infra-adapters\packages\web\infra-adapter-state-web; npm publish --access public
 cd d:\1.Sources\brix\packages\@brix\infra-adapters\packages\web\infra-adapter-ui-mui; npm publish --access public
 
 # Phase 3: Platform Capabilities

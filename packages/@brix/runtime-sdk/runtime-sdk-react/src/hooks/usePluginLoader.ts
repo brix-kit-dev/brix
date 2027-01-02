@@ -21,7 +21,7 @@
  *
  * [v3.2.0 Added - D6 Fix]
  * Provides access to PluginLoaderCapability for rendering remote plugin components.
- * Shell components should use this hook instead of directly importing infra-adapter-mf-web.
+ * Shell components should use this hook instead of directly importing an adapter.
  *
  * [Usage Example]
  * ```tsx

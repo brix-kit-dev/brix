@@ -20,7 +20,7 @@
  * @version 3.2.0
  *
  * [v3.2 Changes]
- * Extracted from index.ts into a standalone type file, and promoted common contracts from infra-adapter-router-web.
+ * Extracted from index.ts into a standalone type file.
  *
  * [v3.2.0 Phase 1 Additions]
  * - Added NavigateResult: Navigation result type

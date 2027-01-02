@@ -31,7 +31,7 @@ const allowed = [
 
 const refused = [
   `import { createHttpCapability } from '@brix-sdk/infra-adapter-http-web';`,
-  `import { MFPluginLoader } from '@brix-sdk/infra-adapter-mf-web/loader';`,
+  `import { muiTheme } from '@brix-sdk/infra-adapter-ui-mui/theme';`,
   `export { createMuiUIAdapter } from '@brix-sdk/infra-adapter-ui-mui';`,
   `import '@brix-sdk/infra-adapter-storage-mobile';`,
 ];

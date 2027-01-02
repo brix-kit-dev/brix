@@ -20,7 +20,7 @@
  * @version 3.2.0
  *
  * [v3.2.0 Added - D6 Fix]
- * Phase 1 contract layer fix: Shell-web should not directly depend on infra-adapter-mf-web.
+ * Phase 1 contract layer fix: Shell-web should not directly depend on an adapter that loads plugins.
  * This interface abstracts the plugin loading mechanism so that Shell components
  * don't need to directly import specific loaders (MF, iframe, etc.).
  *
@@ -76,13 +76,13 @@ export const PluginLoaderCapabilityType = Symbol.for('PluginLoaderCapability');
  * <p>Abstracts the plugin loading mechanism so that Shell components
  * don't need to directly import specific loaders (MF, iframe, etc.).</p>
  *
- * <p>Host is responsible for injecting the concrete implementation
- * (e.g., infra-adapter-mf-web's RemoteComponent).</p>
+ * <p>Host is responsible for injecting the concrete implementation;
+ * Brix has none today.</p>
  *
  * @example Host Registration
  * ```typescript
  * // In host-shell assembly
- * import { RemoteComponent } from '@brix-sdk/infra-adapter-mf-web';
+ * import { RemoteComponent } from './my-remote-component'; // the host's own RemoteLoader
  *
  * const pluginLoaderCapability: PluginLoaderCapability = {
  *   RemoteComponent,

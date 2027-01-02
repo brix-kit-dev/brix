@@ -86,7 +86,7 @@ role literal, test id and accessibility blocks select files by repository paths 
 
 ```typescript
 // ‚ù?Red Line 1 violation
-import { IFrameAdapter } from '@brix-sdk/infra-adapter-iframe-web';
+import { createHttpCapability } from '@brix-sdk/infra-adapter-http-web';
 // Error: Business modules must not directly depend on infrastructure adapters
 
 // ‚ù?Red Line 3 violation

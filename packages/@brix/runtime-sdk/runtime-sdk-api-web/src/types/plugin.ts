@@ -136,8 +136,7 @@ export interface PluginInstance<M extends PluginManifest = PluginManifest> {
 /**
  * Plugin Loader Interface
  *
- * <p>All adapters (MFPluginLoader, IframePluginLoader, NativePluginLoader)
- * must implement this interface.</p>
+ * <p>Every adapter that loads plugins must implement this interface.</p>
  *
  * @template M Manifest type
  * @template I Instance type

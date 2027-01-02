@@ -47,11 +47,6 @@ packages/
 │   └── infra-adapter-redis/
 ├── web/
 │   ├── infra-adapter-http-web/
-│   ├── infra-adapter-iframe-web/
-│   ├── infra-adapter-mf-web/
-│   ├── infra-adapter-native-web/
-│   ├── infra-adapter-router-web/
-│   ├── infra-adapter-state-web/
 │   └── infra-adapter-ui-mui/
 └── mobile/
     ├── infra-adapter-biometric-mobile/
@@ -70,7 +65,7 @@ packages/
 | State and locking | `StateStoreCapability`, `LockCapability`, cache-oriented persistence |
 | Data access | relational data access, object storage, identifier generation |
 | Observability | tracing, metrics, and logging integration |
-| Frontend runtime integration | HTTP, router, module federation, native bridge, UI runtime adapters |
+| Frontend runtime integration | HTTP, UI components |
 | Mobile integration | device APIs, navigation, storage, push, and biometric support |
 
 ---

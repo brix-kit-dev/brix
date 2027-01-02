@@ -7,9 +7,7 @@
     "brix",
     "runtime",
     "adapter",
-    "infrastructure",
-    "module-federation",
-    "micro-frontend"
+    "infrastructure"
   ],
   "author": "Brix Platform Authors",
   "license": "Apache-2.0",

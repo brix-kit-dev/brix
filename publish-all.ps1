@@ -49,11 +49,6 @@ $phase1 = @(
 # Phase 2: Infrastructure Adapters
 $phase2 = @(
     @{ path = "packages/@brix/infra-adapters/packages/web/infra-adapter-http-web"; name = "@brix-sdk/infra-adapter-http-web" },
-    @{ path = "packages/@brix/infra-adapters/packages/web/infra-adapter-iframe-web"; name = "@brix-sdk/infra-adapter-iframe-web" },
-    @{ path = "packages/@brix/infra-adapters/packages/web/infra-adapter-mf-web"; name = "@brix-sdk/infra-adapter-mf-web" },
-    @{ path = "packages/@brix/infra-adapters/packages/web/infra-adapter-native-web"; name = "@brix-sdk/infra-adapter-native-web" },
-    @{ path = "packages/@brix/infra-adapters/packages/web/infra-adapter-router-web"; name = "@brix-sdk/infra-adapter-router-web" },
-    @{ path = "packages/@brix/infra-adapters/packages/web/infra-adapter-state-web"; name = "@brix-sdk/infra-adapter-state-web" },
     @{ path = "packages/@brix/infra-adapters/packages/web/infra-adapter-ui-mui"; name = "@brix-sdk/infra-adapter-ui-mui" }
 )
 

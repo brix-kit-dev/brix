@@ -16,17 +16,16 @@
 /**
  * @file RemoteLoader Capability Contract — Module Federation Remote Loading
  * @description Layer 2A contract for the cross-cutting "load a remote module
- *              and isolate its render-time crashes" capability. Implementations
- *              live in `infra-adapter-mf-web` (Layer 2C).
+ *              and isolate its render-time crashes" capability. An implementation
+ *              is an adapter (Layer 2C); Brix has none today.
  * @module @brix-sdk/runtime-sdk-api-web/types/mf/remote-loader
  * @version 3.3.0
  *
  * [Architectural Position — v3.0.9 Runtime Shell Blueprint]
  * - Layer 2A (Contract): pure interface only, no MF runtime dependency.
- * - Layer 2C (Implementation): `infra-adapter-mf-web` provides the concrete
- *   React component that satisfies {@link RemoteLoader}, lazy-loading the
- *   exposed module and delegating fallback presentation to the
- *   `UIAdapter.ErrorBoundary` cross-cutting capability.
+ * - Layer 2C (Implementation): a React component that satisfies
+ *   {@link RemoteLoader}, lazy-loads the exposed module and delegates fallback
+ *   presentation to the `UIAdapter.ErrorBoundary` cross-cutting capability.
  *
  * [Frontend Stability Reform Plan v1.0 — C-1]
  * Closes the missing 2A contract identified in the audit. The contract is
