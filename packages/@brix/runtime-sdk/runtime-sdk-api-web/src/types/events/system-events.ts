@@ -24,7 +24,7 @@
  * [Architectural Position - v3.0.9 Runtime Shell Blueprint]
  * - Layer 2A (Contract): names + payload types only; no implementation
  * - Layer 2C (Producer): HttpCapabilityImpl, AuthCapabilityImpl, etc. emit
- * - Layer 3 (Subscriber): HttpErrorToaster, audit reporters, telemetry pipes
+ * - Layer 3 (Subscriber): a toaster, audit reporters, telemetry pipes
  *
  * [No Magic Strings — R-Constants Rule]
  * Per the Frontend Stability Reform Plan v1.0, ALL system event names MUST be
@@ -44,7 +44,7 @@
  * Event name emitted by `HttpCapabilityImpl` for any non-2xx response or
  * network failure that escapes user-supplied handlers.
  *
- * Subscribers (e.g. `HttpErrorToaster`) decide presentation policy.
+ * Subscribers (e.g. a toaster) decide presentation policy.
  */
 export const SYSTEM_HTTP_ERROR_EVENT = 'system.http.error' as const;
 
@@ -120,7 +120,7 @@ export interface SystemHttpErrorPayload {
 // ============================================================================
 
 /**
- * Default time window (ms) within which `HttpErrorToaster` collapses repeated
+ * Default time window (ms) within which a toaster collapses repeated
  * identical errors into a single notification. Prevents toast storms when a
  * plugin retries a failing endpoint in a loop.
  */

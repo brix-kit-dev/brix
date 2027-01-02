@@ -62,7 +62,7 @@ export type LayoutMode = 'console' | 'portal' | 'minimal';
  * [Note: Canonical Definition]
  * This is the canonical LayoutState for the runtime capability layer.
  * Shell layers may define their own simplified LayoutState with mutable fields
- * for local UI component state (e.g., brix-platform-shell-web/AppLayout.tsx).
+ * for local UI component state.
  * Those are intentionally different as they serve different architectural layers.
  */
 export interface LayoutState {

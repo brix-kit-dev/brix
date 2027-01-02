@@ -150,7 +150,7 @@ export interface HttpCapabilityImplOptions {
    *
    * <p>When supplied, the constructor automatically registers a built-in
    * response interceptor that classifies errors and publishes structured
-   * payloads to subscribers (e.g. `HttpErrorToaster`). Omit to opt out.</p>
+   * payloads to subscribers (e.g. a toaster). Omit to opt out.</p>
    */
   eventBus?: EventBusCapability;
 }
@@ -264,7 +264,7 @@ export class HttpCapabilityImpl implements HttpCapability {
     this.csrfHeaderName = options.csrfHeaderName ?? 'X-Brix-CSRF';
 
     // Auto-register error-event interceptor when an EventBus is provided.
-    // Layer 2C wiring: keeps subscribers (e.g. HttpErrorToaster) decoupled
+    // Layer 2C wiring: keeps subscribers (e.g. a toaster) decoupled
     // from individual call sites. See C-2 in the stability reform plan.
     if (options.eventBus) {
       this.addResponseInterceptor(createErrorEventInterceptor(options.eventBus));

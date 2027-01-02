@@ -20,7 +20,7 @@
  * 
  * [Architecture Note]
  * Implements v3.0 Architecture Blueprint Task 4.6-1:
- * Unify breakpoint values between @brix-sdk/platform-design-tokens and shell-web LayoutStore
+ * The breakpoint values of @brix-sdk/platform-design-tokens
  */
 
 /**

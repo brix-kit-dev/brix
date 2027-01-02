@@ -39,7 +39,6 @@
  *
  * @since 3.2.0
  * @see LayoutCapability — Contract in runtime-sdk-api-web
- * @see LayoutCapabilityImpl — Implementation in platform-frame-web
  */
 
 import { useState, useEffect, useCallback, useMemo } from 'react';

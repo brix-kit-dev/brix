@@ -80,7 +80,7 @@ export type UseUIResult = UIAdapter;
  *
  * @example
  * ```tsx
- * // In Shell layer component (e.g., SimpleSidebar)
+ * // In Shell layer component (e.g., AppSidebar)
  * const { Menu, MenuItem, Icon } = useUI();
  *
  * return (

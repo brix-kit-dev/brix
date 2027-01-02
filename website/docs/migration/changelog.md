@@ -1842,6 +1842,11 @@ All notable changes to Brix Framework are documented here.
 
 ### 🗑️ Removed
 
+- **What no console used in `@brix-sdk/platform-frame-web`:** the ready-made pages, `ConsoleLayout`, `PortalLayout`,
+  `MinimalLayout`, `AppLayout`, the routes for plugins loaded at run time, `LayoutCapabilityImpl`, `HttpErrorToaster`, `compactPreset`,
+  the texts under `/i18n`, and the sub-paths `/pages`, `/layouts`, `/components`, `/hooks` and `/i18n`. `ProtectedLayout`, `AppHeader`,
+  `AppSidebar`, the theme and its storage stay, and come from the package's main entry. To do in a host: take `ProtectedLayout` and
+  mount the plugins' pages in the host's own routes, as the enterprise console does.
 - **Three web packages that nothing used:** `@brix-sdk/brix`, which only passed on what other packages export,
   `@brix-sdk/runtime-manifest-web` (a second manifest format, for plugins loaded at run time) and
   `@brix-sdk/platform-eventbus-web` (an event bus inside one page). npm has none of them. Import hooks from

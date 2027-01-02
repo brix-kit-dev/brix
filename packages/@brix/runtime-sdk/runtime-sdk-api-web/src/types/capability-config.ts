@@ -580,14 +580,14 @@ export interface LayoutGovernancePolicy {
 }
 
 /**
- * Configuration for LayoutCapabilityImpl.
+ * Configuration for an implementation of LayoutCapability (Brix has none today).
  *
  * Inlines the relevant LayoutConfig fields so this interface is
  * self-contained within the contract layer.
  *
  * @example
  * ```typescript
- * const layoutCapability = new LayoutCapabilityImpl({
+ * const layoutCapability = new MyLayoutCapability({
  *   pluginId: 'booking-plugin',
  *   layoutMode: 'console',
  *   layoutStore: sharedLayoutStore,

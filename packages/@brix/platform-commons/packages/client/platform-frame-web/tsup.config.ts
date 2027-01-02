@@ -18,11 +18,6 @@ import { defineConfig } from 'tsup';
 export default defineConfig({
   entry: {
     index: 'src/index.ts',
-    'pages/index': 'src/pages/index.ts',
-    'layouts/index': 'src/layouts/index.ts',
-    'components/index': 'src/components/index.ts',
-    'hooks/index': 'src/hooks/index.ts',
-    'i18n/index': 'src/i18n/index.ts',
   },
   format: ['esm'],
   dts: true,
@@ -32,12 +27,9 @@ export default defineConfig({
   external: [
     'react',
     'react-dom',
-    'react-router-dom',
-    '@brix-sdk/platform-auth-ui-web',
     '@brix-sdk/runtime-sdk-api-web',
     '@brix-sdk/runtime-sdk-react',
     '@brix-sdk/platform-design-tokens',
-    '@brix-sdk/platform-navigation-web',
   ],
   treeshake: true,
 });

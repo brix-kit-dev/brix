@@ -22,7 +22,7 @@
  *
  * [Frontend Stability Reform Plan v1.0 — C-2.1]
  * Centralises HTTP-error-to-toast routing so individual call sites no longer
- * need bespoke try/catch + UI feedback. Subscribers (e.g. `HttpErrorToaster`)
+ * need bespoke try/catch + UI feedback. Subscribers (e.g. a toaster)
  * decide presentation. Pure factory — zero React, zero DOM.
  */
 

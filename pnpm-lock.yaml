@@ -547,15 +547,9 @@ importers:
 
   packages/@brix/platform-commons/packages/client/platform-frame-web:
     dependencies:
-      '@brix-sdk/platform-auth-ui-web':
-        specifier: workspace:*
-        version: link:../platform-auth-ui-web
       '@brix-sdk/platform-design-tokens':
         specifier: workspace:*
         version: link:../platform-design-tokens
-      '@brix-sdk/platform-navigation-web':
-        specifier: workspace:*
-        version: link:../platform-navigation-web
       '@brix-sdk/runtime-sdk-api-web':
         specifier: workspace:*
         version: link:../../../../runtime-sdk/runtime-sdk-api-web
@@ -584,9 +578,6 @@ importers:
       react-dom:
         specifier: ^18.2.0
         version: 18.3.1(react@18.3.1)
-      react-router-dom:
-        specifier: ^6.22.0
-        version: 6.30.3(react-dom@18.3.1)(react@18.3.1)
       rimraf:
         specifier: ^5.0.5
         version: 5.0.10
