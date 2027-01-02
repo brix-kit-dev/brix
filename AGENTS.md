@@ -35,6 +35,14 @@ Work is planned by the owner's rule `开发规则：点、线、面与插线板`
 
 The queue and where each item went are in `../brix-enterprise/docs/v3.3.0-运行壳-标准链路收尾-设计方案.md` §11.1.
 
+## Design rule: the bar of a large company, and only what is used
+
+Design follows the owner's rule `设计规则：达到大厂标准即可` (2026-12-26, extended 2027-01-02) in the sibling control plane's `../brix-enterprise/AGENTS.md`; read it there. In short:
+
+- A mature library first, then one large company's way as it is, and an own design last.
+- A package, an interface, a setting or a check is added at the point that first uses it, and finished there. What a new way replaces is deleted in the same batch. A check for a use that does not exist yet goes to the backlog, with the point that will need it.
+- Never left out: the checks an `ACTIVE` blueprint requires, a severe problem that can happen today, and the socket specification, which has to be right when its first user is connected.
+
 ## Development method: points, batches, weeks
 
 Work follows the owner's rule `开发方法：点、批、周` (2026-12-17) in the sibling control plane's `../brix-enterprise/AGENTS.md`; read it there. In short:
