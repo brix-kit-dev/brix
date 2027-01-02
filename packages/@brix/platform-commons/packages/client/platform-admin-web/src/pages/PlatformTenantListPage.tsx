@@ -15,6 +15,7 @@ import { useState } from 'react';
 import { useAuth, useI18n, useTheme } from '@brix-sdk/runtime-sdk-react';
 import type { DesignTokens } from '@brix-sdk/runtime-sdk-api-web';
 import { failureText } from '../internal/failure-text';
+import { UNRECORDED_LOOK } from '../internal/message-failure';
 import {
   useUIStrict,
   AdminPageShell,
@@ -269,7 +270,7 @@ export function PlatformTenantListPage(): JSX.Element {
         data={list.data}
         isEmpty={(d) => d.content.length === 0}
         loadingNode={tt(I18N_KEYS.common.loading)}
-        errorNode={(failure) => failureText(failure, tt)}
+        errorNode={(failure) => failureText(failure, tt, UNRECORDED_LOOK)}
         emptyNode={tt(I18N_KEYS.common.empty)}
       >
         {(page) => (

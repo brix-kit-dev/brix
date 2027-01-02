@@ -59,7 +59,9 @@ vi.mock('../internal/ui-kit', () => ({
         />
       </label>
     ),
-    Alert: ({ children }: ChildrenProps) => <div>{children}</div>,
+    Alert: ({ children, ...rest }: ChildrenProps & { 'data-testid'?: string }) => (
+      <div data-testid={rest['data-testid']}>{children}</div>
+    ),
     Button: ({ children }: ChildrenProps) => <button type="button">{children}</button>,
     message: {
       success: vi.fn(),
@@ -101,6 +103,24 @@ describe('FirstOwnerInvitationDialog', () => {
     invitationMocks.error = Object.assign(new Error('HTTP 503: '), { name: 'HttpError', status: 503 });
     rerender(<FirstOwnerInvitationDialog open tenant={{ ...tenant() }} onClose={vi.fn()} />);
     expect(screen.getByText(/^服务器没有做成/)).toBeTruthy();
+    invitationMocks.error = null;
+  });
+
+  it('tells a look that could not be recorded from an invitation that could not', async () => {
+    const unrecorded = () => Object.assign(new Error('HTTP 503: '), {
+      name: 'HttpError', status: 503, response: { errorCode: 'platform-admin.audit_write_failed' },
+    });
+    const look = unrecorded();
+    invitationMocks.loadCurrent.mockRejectedValue(look);
+    invitationMocks.error = look;
+    const { rerender } = render(<FirstOwnerInvitationDialog open tenant={tenant()} onClose={vi.fn()} />);
+    expect(await screen.findByText(/^这次查看没能记进操作审计，所以什么都没有显示/)).toBeTruthy();
+
+    // The invitation may have gone out: nobody is told that nothing came of it.
+    invitationMocks.error = unrecorded();
+    rerender(<FirstOwnerInvitationDialog open tenant={{ ...tenant() }} onClose={vi.fn()} />);
+    expect(screen.queryByText(/^这次查看没能记进操作审计/)).toBeNull();
+    expect(screen.getByTestId('platform-tenant-first-owner-error').textContent).toContain('platform-admin.audit_write_failed');
     invitationMocks.error = null;
   });
 

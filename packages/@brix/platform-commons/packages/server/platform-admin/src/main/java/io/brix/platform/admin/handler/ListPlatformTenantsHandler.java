@@ -8,9 +8,12 @@ package io.brix.platform.admin.handler;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.stream.Stream;
 
 import io.brix.platform.admin.dto.PlatformPageDto;
 import io.brix.platform.admin.dto.PlatformTenantDto;
+import io.brix.platform.admin.handler.PlatformOperationAudit.Target;
+import io.brix.platform.audit.api.PlatformAuditActions;
 import io.brix.platform.tenant.internal.PlatformPageView;
 import io.brix.platform.tenant.internal.PlatformTenantView;
 import io.brix.platform.tenant.internal.TenantAdministration;
@@ -27,22 +30,28 @@ import io.runtime.sdk.plugin.EndpointInvocation;
  * {@code endpoint.invalid_request}, where a page or size that was no integer and a status the owner did not know were
  * 500 {@code platform.unknown} and the rest went unnoticed. Its answer is checked against the page's schema
  * (standard-link queue item 39, 39i, D271).</p>
+ *
+ * <p>The look is recorded with the tenants its answer names, before the answer is given away (multi-tenant T-3).</p>
  */
 public final class ListPlatformTenantsHandler
         implements EndpointHandler<PlatformTenantListRequest, PlatformPageDto<PlatformTenantDto>> {
 
     private final TenantAdministration tenantAdministration;
+    private final PlatformOperationAudit audit;
 
     public ListPlatformTenantsHandler(OperationalContext context) {
         this.tenantAdministration = context.requireInternalContract(TenantAdministration.class);
+        this.audit = new PlatformOperationAudit(context);
     }
 
     @Override
     public CompletionStage<PlatformPageDto<PlatformTenantDto>> handle(
             EndpointInvocation<PlatformTenantListRequest> invocation) {
-        PlatformOperationalInvocationSupport.requirePlatformActorId(invocation);
-        PlatformPageView<PlatformTenantView> page =
-            tenantAdministration.listTenants(PlatformReadQuerySupport.pageRequest(invocation.body()));
+        Long actorId = PlatformOperationalInvocationSupport.requirePlatformActorId(invocation);
+        PlatformPageView<PlatformTenantView> page = audit.look(invocation, actorId, PlatformAuditActions.TENANTS_VIEWED,
+            PlatformOperationAudit.REASON, Target.tenants(Stream.empty()),
+            seen -> Target.tenants(seen.content().stream().map(PlatformTenantView::tenantId)),
+            () -> tenantAdministration.listTenants(PlatformReadQuerySupport.pageRequest(invocation.body())));
         return CompletableFuture.completedFuture(new PlatformPageDto<>(
             page.content().stream().map(ListPlatformTenantsHandler::toDto).toList(),
             page.page(),

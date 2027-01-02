@@ -75,6 +75,12 @@ public final class PlatformAuditActions {
     /** A platform administrator revoked a FIRST_OWNER invitation (super-admin §5; contract 1.1.0). */
     public static final String FIRST_OWNER_INVITATION_REVOKED = "FIRST_OWNER_INVITATION_REVOKED";
 
+    /** A platform administrator looked at a page of the tenants (multi-tenant T-3; contract 1.3.0). */
+    public static final String TENANTS_VIEWED = "TENANTS_VIEWED";
+
+    /** A platform administrator looked at a tenant's FIRST_OWNER invitation (multi-tenant T-3; contract 1.3.0). */
+    public static final String FIRST_OWNER_INVITATION_VIEWED = "FIRST_OWNER_INVITATION_VIEWED";
+
     /** A platform administrator looked at the messages of all tenants, or at one of them (super-admin §5; contract 1.2.0). */
     public static final String MESSAGES_VIEWED = "MESSAGES_VIEWED";
 
@@ -101,7 +107,7 @@ public final class PlatformAuditActions {
         IDENTITY_ACTIVATED, IDENTITY_DISABLED, IDENTITY_LOCKED,
         TENANT_CREATED, TENANT_STATUS_CHANGED,
         FIRST_OWNER_INVITATION_CREATED, FIRST_OWNER_INVITATION_RESENT, FIRST_OWNER_INVITATION_REVOKED,
-        MESSAGES_VIEWED, MESSAGE_PAYLOAD_VIEWED);
+        TENANTS_VIEWED, FIRST_OWNER_INVITATION_VIEWED, MESSAGES_VIEWED, MESSAGE_PAYLOAD_VIEWED);
 
     /** Every action id in the catalog. */
     public static final Set<String> ALL = Stream.concat(OWNER_RECORDED.stream(), POLICY_USES.stream())

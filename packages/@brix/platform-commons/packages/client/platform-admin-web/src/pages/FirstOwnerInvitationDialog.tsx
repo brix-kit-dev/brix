@@ -8,6 +8,7 @@ import { useI18n, useTheme } from '@brix-sdk/runtime-sdk-react';
 import type { DesignTokens } from '@brix-sdk/runtime-sdk-api-web';
 import { I18N_KEYS, I18N_NAMESPACE, makeT, type I18nTuple } from '../i18n';
 import { failureText } from '../internal/failure-text';
+import { UNRECORDED_LOOK } from '../internal/message-failure';
 import { useUIStrict } from '../internal/ui-kit';
 import { useFirstOwnerInvitation } from '../hooks/useFirstOwnerInvitation';
 import type { FirstOwnerInvitationDto, PlatformTenantDto } from '../types';
@@ -51,6 +52,7 @@ export function FirstOwnerInvitationDialog(
   const [inviteeEmail, setInviteeEmail] = useState('');
   const [locale, setLocale] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [failedLook, setFailedLook] = useState<unknown>(null);
   const latestInvitation = current ?? props.currentInvitation ?? null;
   // The server names the latest one whatever became of it; only one that still waits is in the way of another.
   const waitingInvitation = latestInvitation?.status === 'PENDING' ? latestInvitation : null;
@@ -72,7 +74,11 @@ export function FirstOwnerInvitationDialog(
           props.onChanged?.(invitation);
         }
       })
-      .catch(() => undefined);
+      .catch((failure: unknown) => {
+        if (!cancelled) {
+          setFailedLook(failure);
+        }
+      });
     return () => {
       cancelled = true;
     };
@@ -169,7 +175,7 @@ export function FirstOwnerInvitationDialog(
 
         {error ? (
           <Alert severity="error" data-testid="platform-tenant-first-owner-error">
-            {failureText(error, tt)}
+            {failureText(error, tt, error === failedLook ? UNRECORDED_LOOK : undefined)}
           </Alert>
         ) : null}
 

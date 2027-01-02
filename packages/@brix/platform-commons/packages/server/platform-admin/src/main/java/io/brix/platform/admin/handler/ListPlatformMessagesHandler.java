@@ -49,7 +49,8 @@ public final class ListPlatformMessagesHandler
         Long actorId = PlatformOperationalInvocationSupport.requirePlatformActorId(invocation);
         RuntimeMessageView.Search search = search(invocation.body());
         RuntimeMessageView.Overview overview = audit.look(invocation, actorId, PlatformAuditActions.MESSAGES_VIEWED,
-            Target.message(null, Stream.empty()), seen -> Target.message(null, tenants(seen)),
+            PlatformOperationAudit.MESSAGE_LOOK, Target.message(null, Stream.empty()),
+            seen -> Target.message(null, tenants(seen)),
             () -> overview(search));
         return CompletableFuture.completedFuture(PlatformMessageOverviewDto.from(overview));
     }

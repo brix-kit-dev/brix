@@ -111,6 +111,12 @@ describe('a tenant goes out of use and comes back', () => {
       .toEqual(['在用', '已停用', '等第一位所有者']);
   });
 
+  it('says why there is nothing when a look could not be recorded', async () => {
+    tenants.list.mockRejectedValue(refusal(503, 'platform-admin.audit_write_failed'));
+    render(<PlatformTenantListPage />);
+    expect(await screen.findByText(/^这次查看没能记进操作审计，所以什么都没有显示/)).toBeTruthy();
+  });
+
   it('takes one out of use with the reason, and looks at the tenants and the quota again', async () => {
     tenants.updateStatus.mockResolvedValue(undefined);
     await open();

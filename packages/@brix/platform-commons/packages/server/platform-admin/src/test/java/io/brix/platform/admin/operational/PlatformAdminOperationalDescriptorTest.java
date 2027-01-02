@@ -65,12 +65,12 @@ class PlatformAdminOperationalDescriptorTest {
                 && BrixRange.parse(">=2.3.0 <3.0.0").equals(contract.versionRange())
                 && contract.versionRange().contains(PlatformIdentityAdministration.CONTRACT_VERSION)));
         // super-admin §5, §6 and multi-tenant T-3: the audit query, and the audit of platform-admin's writes and looks. An
-        // audit owner before contract 1.2.0 does not know the actions of a look at messages, and would refuse each.
+        // audit owner before contract 1.3.0 does not know the actions of a look at tenants, and would refuse each.
         assertTrue(descriptor.requiredContracts().stream()
             .anyMatch(contract -> "brix.internal.platform.audit".equals(contract.contractId())
                 && "io.brix.platform.audit.internal.PlatformAuditAdministration".equals(contract.contractType())
                 && "platform-admin.platform-audit".equals(contract.privilegeAllowlistRef())
-                && BrixRange.parse(">=1.2.0 <2.0.0").equals(contract.versionRange())
+                && BrixRange.parse(">=1.3.0 <2.0.0").equals(contract.versionRange())
                 && contract.versionRange().contains(PlatformAuditAdministration.CONTRACT_VERSION)));
         assertTrue(descriptor.endpoints().containsKey("platform.audit-logs.list.v1"));
         assertTrue(descriptor.endpoints().containsKey("platform.admins.list.v1"));

@@ -41,7 +41,7 @@ public final class GetPlatformMessageHandler
         Long actorId = PlatformOperationalInvocationSupport.requirePlatformActorId(invocation);
         String messageId = invocation.body().messageId();
         RuntimeMessageView.Way way = audit.look(invocation, actorId, PlatformAuditActions.MESSAGES_VIEWED,
-            Target.message(messageId, Stream.empty()),
+            PlatformOperationAudit.MESSAGE_LOOK, Target.message(messageId, Stream.empty()),
             seen -> Target.message(messageId, Stream.ofNullable(seen.message().tenantId())),
             () -> messages.way(messageId).orElseThrow(() -> new PlatformAdminEndpointException(
                 PlatformAdminEndpointException.Code.MESSAGE_NOT_FOUND)));

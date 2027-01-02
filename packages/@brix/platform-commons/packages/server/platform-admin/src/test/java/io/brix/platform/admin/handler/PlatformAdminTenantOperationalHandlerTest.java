@@ -305,6 +305,39 @@ class PlatformAdminTenantOperationalHandlerTest {
         ArgumentCaptor<FirstOwnerInvitationLookup> lookup = ArgumentCaptor.forClass(FirstOwnerInvitationLookup.class);
         verify(tenantAdministration).latestFirstOwnerInvitation(lookup.capture());
         assertEquals(42L, lookup.getValue().tenantId());
+        // multi-tenant T-3: the look is recorded, without the address.
+        assertLookAtInvitation("7", null);
+    }
+
+    @Test
+    void aLookAtAnInvitationThatFailsIsRecordedAndAnswersItsOwnError() {
+        IllegalStateException failure = new IllegalStateException("the owner does not answer");
+        when(tenantAdministration.latestFirstOwnerInvitation(any(FirstOwnerInvitationLookup.class)))
+            .thenThrow(failure);
+
+        assertEquals(failure, assertThrows(IllegalStateException.class, () -> current("42", Map.of())));
+
+        assertLookAtInvitation(null, "platform.operation_failed");
+    }
+
+    @Test
+    void aLookAtAnInvitationThatCannotBeRecordedGivesNothingAway() {
+        when(audit.record(any())).thenThrow(new IllegalStateException("platform audit unavailable"));
+        when(tenantAdministration.latestFirstOwnerInvitation(any(FirstOwnerInvitationLookup.class)))
+            .thenReturn(Optional.empty());
+
+        PlatformAdminEndpointException refused =
+            assertThrows(PlatformAdminEndpointException.class, () -> current("42", Map.of()));
+
+        assertEquals("platform-admin.audit_write_failed", refused.errorCode().wireCode());
+    }
+
+    private void assertLookAtInvitation(String invitationId, String errorCode) {
+        ArgumentCaptor<RecordPlatformAuditCommand> look = ArgumentCaptor.forClass(RecordPlatformAuditCommand.class);
+        verify(audit).record(look.capture());
+        assertEquals(new RecordPlatformAuditCommand("FIRST_OWNER_INVITATION_VIEWED", 1001L, "platform-admin",
+            "INVITATION", invitationId, List.of(42L), errorCode == null, "platform-operation", errorCode,
+            look.getValue().traceId(), null, null), look.getValue());
     }
 
     @Test
@@ -318,6 +351,7 @@ class PlatformAdminTenantOperationalHandlerTest {
 
         assertEquals(200, answer.status());
         assertTrue(answer.body().isNull());
+        assertLookAtInvitation(null, null);
     }
 
     @ParameterizedTest

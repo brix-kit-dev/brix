@@ -204,6 +204,15 @@ All notable changes to Brix Framework are documented here.
     needs that version.
   - `platform-admin-web` no longer exports `PLATFORM_TENANT_TRANSITIONABLE_STATUS`: what can become of a tenant depends
     on its status.
+- **Looks at tenants are in the platform's audit, too** (multi-tenant T-3). `GET /api/platform/tenants` records
+  `TENANTS_VIEWED` with the tenants that its answer names, and
+  `GET /api/platform/tenants/{tenantId}/first-owner-invitations/current` records `FIRST_OWNER_INVITATION_VIEWED` with
+  the tenant and the invitation, each with the administrator who looked and the reason `platform-operation`. What they
+  searched for and the addresses are not in it.
+  - It is written before the answer is given away, also when the look failed: when it cannot be, the answer is
+    `platform-admin.audit_write_failed` (503) and nothing else, as with the looks at messages.
+  - The internal contract `brix.internal.platform.audit` is 1.3.0 with the two actions; `platform-admin` needs that
+    version.
 - **A read-only view of the host's messages for platform operational modules** (root BRX-RS-HOST-025, runtime-shell
   3.8.0). A module that lists `runtime.message-view` under `privileges.allowlist` of its `platform-operational.yaml`
   gets `context.runtimeView().messages()`, a `RuntimeMessageView`. Without the privilege the call fails with

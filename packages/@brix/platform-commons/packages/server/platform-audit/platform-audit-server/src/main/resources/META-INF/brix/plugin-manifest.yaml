@@ -61,7 +61,7 @@ internalContracts:
   provides:
     - contractId: brix.internal.platform.audit
       contractType: io.brix.platform.audit.internal.PlatformAuditAdministration
-      contractVersion: 1.2.0
+      contractVersion: 1.3.0
       providerId: platform-audit.internal.audit-administration
       owner: platform-audit
 data:

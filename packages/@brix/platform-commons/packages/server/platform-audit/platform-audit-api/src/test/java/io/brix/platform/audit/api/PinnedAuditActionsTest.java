@@ -65,6 +65,8 @@ class PinnedAuditActionsTest {
             "FIRST_OWNER_INVITATION_CREATED",
             "FIRST_OWNER_INVITATION_RESENT",
             "FIRST_OWNER_INVITATION_REVOKED",
+            "TENANTS_VIEWED",
+            "FIRST_OWNER_INVITATION_VIEWED",
             "MESSAGES_VIEWED",
             "MESSAGE_PAYLOAD_VIEWED");
     }

@@ -10,6 +10,7 @@ import static io.brix.platform.admin.TestEndpointCalls.NO_BODY;
 import static io.brix.platform.admin.TestEndpointCalls.NO_TRACE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
@@ -32,6 +33,8 @@ import org.mockito.ArgumentCaptor;
 import tools.jackson.databind.JsonNode;
 
 import io.brix.platform.admin.TestEndpointCalls;
+import io.brix.platform.audit.internal.PlatformAuditAdministration;
+import io.brix.platform.audit.internal.RecordPlatformAuditCommand;
 import io.brix.platform.identity.internal.PlatformAdminView;
 import io.brix.platform.identity.internal.PlatformIdentityAdministration;
 import io.brix.platform.identity.internal.PlatformPageRequest;
@@ -63,9 +66,11 @@ class PlatformAdminReadOperationalHandlerTest {
     private final TenantAdministration tenantAdministration = org.mockito.Mockito.mock(TenantAdministration.class);
     private final PlatformIdentityAdministration identityAdministration =
             org.mockito.Mockito.mock(PlatformIdentityAdministration.class);
+    private final PlatformAuditAdministration audit = org.mockito.Mockito.mock(PlatformAuditAdministration.class);
     private final OperationalContext context = new TestOperationalContext(
             tenantAdministration,
-            identityAdministration);
+            identityAdministration,
+            audit);
 
     @Test
     void quotaReadDelegatesToTenantOwner() {
@@ -99,7 +104,54 @@ class PlatformAdminReadOperationalHandlerTest {
         assertThrows(
             IllegalStateException.class,
             () -> handler.handle(TestInvocations.call(null, Optional.of("1001"), Optional.of("tenant-a"))));
-        org.mockito.Mockito.verifyNoInteractions(tenantAdministration);
+        org.mockito.Mockito.verifyNoInteractions(tenantAdministration, audit);
+    }
+
+    @Test
+    void aLookAtTheTenantsIsRecordedOnceWithThoseItSaw() {
+        when(tenantAdministration.listTenants(any())).thenReturn(tenantPage(tenant(43L), tenant(42L)));
+
+        assertEquals(200, tenants(Map.of("q", List.of("acme"))).status());
+
+        // Neither the search nor a name: whoever looked, and at which tenants (multi-tenant T-3).
+        assertLookAtTenants(List.of(42L, 43L), null);
+    }
+
+    @Test
+    void aLookAtTheTenantsThatFailsIsRecordedAndAnswersItsOwnError() {
+        IllegalStateException failure = new IllegalStateException("the owner does not answer");
+        when(tenantAdministration.listTenants(any())).thenThrow(failure);
+
+        assertSame(failure, assertThrows(IllegalStateException.class, () -> tenants(Map.of())));
+
+        assertLookAtTenants(List.of(), "platform.operation_failed");
+    }
+
+    @Test
+    void aLookAtTheTenantsThatCannotBeRecordedGivesNothingAway() {
+        IllegalStateException unavailable = new IllegalStateException("platform audit unavailable");
+        when(audit.record(any())).thenThrow(unavailable);
+        when(tenantAdministration.listTenants(any())).thenReturn(tenantPage(tenant(42L)));
+
+        PlatformAdminEndpointException refused =
+            assertThrows(PlatformAdminEndpointException.class, () -> tenants(Map.of()));
+
+        assertEquals("platform-admin.audit_write_failed", refused.errorCode().wireCode());
+        assertSame(unavailable, refused.getCause());
+    }
+
+    private void assertLookAtTenants(List<Long> seen, String errorCode) {
+        ArgumentCaptor<RecordPlatformAuditCommand> look = ArgumentCaptor.forClass(RecordPlatformAuditCommand.class);
+        verify(audit).record(look.capture());
+        assertEquals(new RecordPlatformAuditCommand("TENANTS_VIEWED", 1001L, "platform-admin", "TENANT", null, seen,
+            errorCode == null, "platform-operation", errorCode, look.getValue().traceId(), null, null),
+            look.getValue());
+    }
+
+    private static PlatformTenantView tenant(Long id) {
+        OffsetDateTime createdAt = OffsetDateTime.parse("2026-07-28T12:00:00Z");
+        return new PlatformTenantView(id, "acme-" + id, "Acme", "ACTIVE", createdAt, createdAt, 1, 3,
+            "OPEN_CORE_ACTIVE", "zh-CN", "UTC", "LIGHT");
     }
 
     @Test
@@ -375,7 +427,8 @@ class PlatformAdminReadOperationalHandlerTest {
 
     private record TestOperationalContext(
             TenantAdministration tenantAdministration,
-            PlatformIdentityAdministration identityAdministration) implements OperationalContext {
+            PlatformIdentityAdministration identityAdministration,
+            PlatformAuditAdministration audit) implements OperationalContext {
 
         @Override
         public OperationalModuleIdentity moduleIdentity() {
@@ -409,6 +462,9 @@ class PlatformAdminReadOperationalHandlerTest {
             }
             if (contractType.equals(PlatformIdentityAdministration.class)) {
                 return contractType.cast(identityAdministration);
+            }
+            if (contractType.equals(PlatformAuditAdministration.class)) {
+                return contractType.cast(audit);
             }
             throw new IllegalArgumentException("Unexpected contract type " + contractType.getName());
         }

@@ -33,9 +33,10 @@ public interface PlatformAuditAdministration {
 
     /**
      * Exact contract version. 1.1.0 (Minor, root CAP-019) adds the FIRST_OWNER invitation actions and
-     * the result filter of {@link PlatformAuditQuery}; 1.2.0 the two actions of looking at messages.
+     * the result filter of {@link PlatformAuditQuery}; 1.2.0 the two actions of looking at messages; 1.3.0
+     * those of looking at tenants and at their FIRST_OWNER invitation.
      */
-    String CONTRACT_VERSION = "1.2.0";
+    String CONTRACT_VERSION = "1.3.0";
 
     /**
      * Appends one platform audit record written by the owner itself.
