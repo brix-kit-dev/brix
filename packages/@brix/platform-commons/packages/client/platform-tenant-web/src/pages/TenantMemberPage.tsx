@@ -87,7 +87,7 @@ export function TenantMemberPage() {
       render: (_: unknown, member: TenantMemberDto) => {
         // Whoever is signed in can step down, but not lock themselves out.
         const other = mayDisable && !member.self ? OTHER_STATUS[member.status] : undefined;
-        return member.memberType === 'OWNER' ? null : (
+        return member.memberType === 'OWNER' && !mayAppointOwners ? null : (
           <span style={{ whiteSpace: 'nowrap' }}>
             {mayChangeRoles ? (
               <Button variant="text" size="small" onClick={() => setDoing({ change: 'role', member })}>改角色</Button>
@@ -161,7 +161,12 @@ export function TenantMemberPage() {
         />
       ) : null}
       {doing?.change === 'role' ? (
-        <RoleChangeDialog member={doing.member} onTried={() => void refresh()} onClose={() => setDoing(null)} />
+        <RoleChangeDialog
+          member={doing.member}
+          mayAppointOwners={mayAppointOwners}
+          onTried={() => void refresh()}
+          onClose={() => setDoing(null)}
+        />
       ) : null}
       {doing?.change === 'status' ? (
         <StatusChangeDialog

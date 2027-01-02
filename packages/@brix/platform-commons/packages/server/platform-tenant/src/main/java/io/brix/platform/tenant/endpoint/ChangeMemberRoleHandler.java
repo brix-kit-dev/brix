@@ -26,7 +26,7 @@ public final class ChangeMemberRoleHandler implements EndpointHandler<ChangeMemb
     @Override
     public CompletionStage<Void> handle(EndpointInvocation<ChangeMemberRoleRequest> invocation) {
         ChangeMemberRoleRequest asked = invocation.body();
-        members.changeRole(StaffCalls.caller(invocation), asked.memberId(), asked.role());
+        members.changeRole(StaffCalls.changer(invocation, "tenant:member:update-role"), asked.memberId(), asked.role());
         return CompletableFuture.completedFuture(null);
     }
 }

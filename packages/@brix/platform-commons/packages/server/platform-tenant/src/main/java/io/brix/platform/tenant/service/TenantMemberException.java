@@ -31,6 +31,8 @@ public final class TenantMemberException extends BrixException {
         MEMBER_INVITATION_EXISTS("platform-tenant.member_invitation_exists", ErrorCategory.CONFLICT),
         /** The caller has been given another role, or taken out of use, since the runtime let them in. */
         CALLER_CHANGED("platform-tenant.caller_changed", ErrorCategory.DENIED),
+        /** The tenant would be left without an owner in use (multi-tenant §5.6, T-18). */
+        LAST_OWNER_PROTECTED("platform-tenant.last_owner_protected", ErrorCategory.CONFLICT),
         /** The tenant has no such member. */
         MEMBER_NOT_FOUND("platform-tenant.member_not_found", ErrorCategory.NOT_FOUND),
         /** The tenant has sent no such invitation. */

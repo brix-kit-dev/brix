@@ -26,7 +26,7 @@ public final class ChangeMemberStatusHandler implements EndpointHandler<ChangeMe
     @Override
     public CompletionStage<Void> handle(EndpointInvocation<ChangeMemberStatusRequest> invocation) {
         ChangeMemberStatusRequest asked = invocation.body();
-        members.changeStatus(StaffCalls.caller(invocation), asked.memberId(), asked.status());
+        members.changeStatus(StaffCalls.changer(invocation, "tenant:member:disable"), asked.memberId(), asked.status());
         return CompletableFuture.completedFuture(null);
     }
 }

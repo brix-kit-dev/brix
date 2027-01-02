@@ -260,7 +260,8 @@ public class TenantAutoConfiguration {
             FirstOwnerInviteeIdentitySetupCapability identities,
             IdGenerator idGenerator,
             ObjectMapper objectMapper) {
-        return new TenantMemberServiceImpl(persistence.repository(TenantMemberRepository.class),
+        return new TenantMemberServiceImpl(persistence.repository(TenantRepository.class),
+            persistence.repository(TenantMemberRepository.class),
             persistence.repository(TenantAuditLogRepository.class), identities, idGenerator, objectMapper);
     }
 

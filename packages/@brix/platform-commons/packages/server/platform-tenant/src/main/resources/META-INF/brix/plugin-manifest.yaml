@@ -101,7 +101,8 @@ endpoints:
         policyRef: interactive-read
       idempotency:
         mode: not-applicable
-    # Between administrator and member alone (multi-tenant §9.8.2). The service refuses an owner.
+    # Whoever changes a member needs the first permission, and for an owner, or to make one, tenant:owner:transfer, too
+    # (multi-tenant §9.8.2). As with the invitations below, the handler refuses whoever holds the second alone.
     - endpointId: platform-tenant.members.change-role.v1
       transport: http
       method: PUT
@@ -121,7 +122,8 @@ endpoints:
       authorization:
         permissions:
           - tenant:member:update-role
-        decision: all
+          - tenant:owner:transfer
+        decision: any
         resourcePolicyRef: granted-scope
       tenantContext:
         mode: required
@@ -131,7 +133,6 @@ endpoints:
       idempotency:
         mode: required
         retentionPolicyRef: idempotency-24h
-    # The service refuses an owner here, too.
     - endpointId: platform-tenant.members.change-status.v1
       transport: http
       method: PUT
@@ -151,7 +152,8 @@ endpoints:
       authorization:
         permissions:
           - tenant:member:disable
-        decision: all
+          - tenant:owner:transfer
+        decision: any
         resourcePolicyRef: granted-scope
       tenantContext:
         mode: required

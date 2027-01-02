@@ -21,6 +21,7 @@ import io.brix.platform.tenant.enums.MemberStatus;
 import io.brix.platform.tenant.enums.TenantMemberType;
 import io.brix.platform.tenant.repository.TenantAuditLogRepository;
 import io.brix.platform.tenant.repository.TenantMemberRepository;
+import io.brix.platform.tenant.repository.TenantRepository;
 import io.brix.platform.tenant.service.TenantMemberException.Code;
 import io.runtime.sdk.capability.FirstOwnerInviteeIdentitySetupCapability;
 import io.runtime.sdk.capability.registry.Capability;
@@ -39,16 +40,19 @@ public class TenantMemberServiceImpl implements TenantMemberService {
     /** A member goes back and forth between these. Whoever is not in yet, or out for good, has another one. */
     private static final Set<MemberStatus> SWITCHED = Set.of(MemberStatus.ACTIVE, MemberStatus.DISABLED);
 
+    private final TenantRepository tenants;
     private final TenantMemberRepository members;
     private final TenantStaffAudit audit;
     private final FirstOwnerInviteeIdentitySetupCapability identities;
 
     public TenantMemberServiceImpl(
+            TenantRepository tenants,
             TenantMemberRepository members,
             TenantAuditLogRepository audits,
             FirstOwnerInviteeIdentitySetupCapability identities,
             IdGenerator ids,
             ObjectMapper json) {
+        this.tenants = Objects.requireNonNull(tenants, "tenants must not be null");
         this.members = Objects.requireNonNull(members, "members must not be null");
         this.audit = new TenantStaffAudit(audits, ids, json);
         this.identities = Objects.requireNonNull(identities, "identities must not be null");
@@ -78,6 +82,7 @@ public class TenantMemberServiceImpl implements TenantMemberService {
         if (role == former) {
             return;
         }
+        requireAnotherOwnerThan(member);
         member.changeRole(role);
         members.save(member);
         audit.record(caller.memberId(), "MEMBER_ROLE_CHANGED", member, Map.of("from", former, "to", role));
@@ -95,6 +100,7 @@ public class TenantMemberServiceImpl implements TenantMemberService {
         if (status == member.getStatus()) {
             return;
         }
+        requireAnotherOwnerThan(member);
         member.changeStatus(status);
         members.save(member);
         audit.record(caller.memberId(), status == MemberStatus.ACTIVE ? "MEMBER_ENABLED" : "MEMBER_DISABLED", member,
@@ -102,12 +108,14 @@ public class TenantMemberServiceImpl implements TenantMemberService {
     }
 
     /**
-     * The member to change, locked until the transaction ends. Only somebody who may appoint owners changes one.
+     * The member to change, locked until the transaction ends. Only somebody who may appoint owners changes one. The
+     * tenant is locked first, as by whoever joins it: one change of its members at a time (multi-tenant §5.6).
      *
-     * <p>The runtime has let the caller in before, and the call may have waited for the row while the caller was put
-     * down or out of use. So who they are is looked up again, or they could undo just that.</p>
+     * <p>The runtime has let the caller in before, and the call may have waited while the caller was put down or out of
+     * use. So who they are is looked up again: they could undo just that, or still put another owner down.</p>
      */
     private TenantMember toChange(StaffCaller caller, long memberId) {
+        tenants.findByIdForUpdate(caller.tenantId()).orElseThrow();
         TenantMember member = members.findByIdForUpdate(caller.tenantId(), memberId)
             .orElseThrow(() -> new TenantMemberException(Code.MEMBER_NOT_FOUND));
         if (!members.existsByTenantIdAndIdAndMemberTypeAndStatus(
@@ -118,5 +126,13 @@ public class TenantMemberServiceImpl implements TenantMemberService {
             throw new TenantMemberException(Code.OWNER_ONLY);
         }
         return member;
+    }
+
+    /** An owner in use is about to be none any more (T-18). The database has a trigger for it as well. */
+    private void requireAnotherOwnerThan(TenantMember member) {
+        if (member.isOwner() && member.getStatus() == MemberStatus.ACTIVE
+                && !members.existsOtherActiveOwner(member.getTenantId(), member.getId())) {
+            throw new TenantMemberException(Code.LAST_OWNER_PROTECTED);
+        }
     }
 }

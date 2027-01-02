@@ -8,8 +8,8 @@
   "properties": {
     "memberId": { "type": "integer", "minimum": 1 },
     "role": {
-      "enum": ["ADMIN", "MEMBER"],
-      "description": "What they become. Nobody makes or unmakes an owner here."
+      "enum": ["OWNER", "ADMIN", "MEMBER"],
+      "description": "What they become. Only an owner makes somebody an owner, or an owner somebody else."
     }
   }
 }

@@ -35,6 +35,8 @@ import io.brix.platform.tenant.service.TenantMemberService;
 import io.runtime.orchestrator.endpoint.EndpointAccessDeniedException;
 import io.runtime.orchestrator.endpoint.EndpointRequestInvalidException;
 import io.runtime.orchestrator.endpoint.EndpointResponse;
+import io.runtime.sdk.plugin.AccessScope;
+import io.runtime.sdk.plugin.EndpointHandler;
 
 /** What a tenant's staff changes of its members, as the manifest has it: who may, what it takes, what it answers. */
 class MemberChangeEndpointsTest {
@@ -43,16 +45,17 @@ class MemberChangeEndpointsTest {
     /** When the caller has last proved who they are. */
     private Instant proved = Instant.now();
 
-    /** The endpoint asks for one permission alone, so that not even an owner appoints one here. */
+    /** Only an owner holds the permission that decides about owners; the service gets to know it. */
     @Test
     void anOwnerAndAnAdministratorGiveAMemberAnotherRole() {
         for (String role : List.of("OWNER", "ADMIN")) {
             EndpointResponse answer = changeRole(role, "9007199254740993", Map.of("role", "ADMIN"));
             assertEquals(204, answer.status(), role);
             assertNull(answer.body());
-            verify(members).changeRole(new StaffCaller(42, 7, TenantMemberType.valueOf(role), false), 9007199254740993L,
-                TenantMemberType.ADMIN);
+            verify(members).changeRole(caller(role), 9007199254740993L, TenantMemberType.ADMIN);
         }
+        changeRole("OWNER", "8", Map.of("role", "OWNER"));
+        verify(members).changeRole(caller("OWNER"), 8, TenantMemberType.OWNER);
 
         for (String role : List.of("MEMBER", "CUSTOMER")) {
             assertRefused(EndpointAccessDeniedException.PERMISSION_DENIED, 403,
@@ -65,8 +68,8 @@ class MemberChangeEndpointsTest {
     }
 
     @Test
-    void aRoleIsThatOfAnAdministratorOrAMember() {
-        for (String role : List.of("OWNER", "CUSTOMER", "GUEST", "admin", "")) {
+    void aRoleIsThatOfAnOwnerAnAdministratorOrAMember() {
+        for (String role : List.of("CUSTOMER", "GUEST", "admin", "")) {
             assertInvalid("8", Map.of("role", role));
         }
         assertInvalid("8", Map.of());
@@ -82,8 +85,7 @@ class MemberChangeEndpointsTest {
         for (String role : List.of("OWNER", "ADMIN")) {
             for (String status : List.of("DISABLED", "ACTIVE")) {
                 assertEquals(204, changeStatus(role, "8", Map.of("status", status)).status(), role);
-                verify(members).changeStatus(new StaffCaller(42, 7, TenantMemberType.valueOf(role), false), 8,
-                    MemberStatus.valueOf(status));
+                verify(members).changeStatus(caller(role), 8, MemberStatus.valueOf(status));
             }
             clearInvocations(members);
         }
@@ -106,6 +108,39 @@ class MemberChangeEndpointsTest {
                 body.toString());
         }
         verifyNoInteractions(members);
+    }
+
+    /** The runtime lets in whoever holds either of the two permissions; no role of today holds the second alone. */
+    @Test
+    void theRightToAppointOwnersAloneIsNoRightToChangeAMember() {
+        String role = "tenant:member:update-role";
+        String status = "tenant:member:disable";
+        String owners = "tenant:owner:transfer";
+        for (Map<String, AccessScope> held : List.of(Map.of(owners, AccessScope.TENANT),
+                Map.of(owners, AccessScope.TENANT, role, AccessScope.SELF, status, AccessScope.SELF),
+                Map.of(owners, AccessScope.TENANT, status, AccessScope.TENANT))) {
+            assertNoRightToChange(new ChangeMemberRoleHandler(members),
+                new ChangeMemberRoleRequest(8, TenantMemberType.MEMBER), held);
+        }
+        for (Map<String, AccessScope> held : List.of(Map.of(owners, AccessScope.TENANT),
+                Map.of(owners, AccessScope.TENANT, role, AccessScope.SELF, status, AccessScope.SELF),
+                Map.of(owners, AccessScope.TENANT, role, AccessScope.TENANT))) {
+            assertNoRightToChange(new ChangeMemberStatusHandler(members),
+                new ChangeMemberStatusRequest(8, MemberStatus.DISABLED), held);
+        }
+        verifyNoInteractions(members);
+    }
+
+    private static <I> void assertNoRightToChange(
+            EndpointHandler<I, ?> handler, I body, Map<String, AccessScope> held) {
+        PlatformTenantEndpointException refused = assertThrows(PlatformTenantEndpointException.class,
+            () -> handler.handle(MemberInvitationEndpointsTest.call(body, held)), held.toString());
+
+        assertEquals(PlatformTenantEndpointException.Code.MEMBER_CHANGE_PERMISSION_REQUIRED, refused.errorCode());
+    }
+
+    private static StaffCaller caller(String role) {
+        return new StaffCaller(42, 7, TenantMemberType.valueOf(role), role.equals("OWNER"));
     }
 
     private void assertInvalid(String member, Map<String, Object> body) {

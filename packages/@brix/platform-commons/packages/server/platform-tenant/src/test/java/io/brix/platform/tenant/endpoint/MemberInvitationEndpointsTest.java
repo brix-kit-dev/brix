@@ -139,7 +139,7 @@ class MemberInvitationEndpointsTest {
         assertEquals(PlatformTenantEndpointException.Code.MEMBER_INVITE_PERMISSION_REQUIRED, refused.errorCode());
     }
 
-    private static <I> EndpointInvocation<I> call(I body, Map<String, AccessScope> held) {
+    static <I> EndpointInvocation<I> call(I body, Map<String, AccessScope> held) {
         return new EndpointInvocation<>(body,
             new CallerIdentity("platform-tenant", Optional.of("2001"), Optional.of("actor")),
             new InvocationScope(Optional.of("42")),

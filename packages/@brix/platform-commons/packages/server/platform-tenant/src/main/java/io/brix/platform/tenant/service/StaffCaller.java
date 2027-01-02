@@ -15,7 +15,7 @@ import io.brix.platform.tenant.enums.TenantMemberType;
  * @param memberId their member id there, which the tenant's audit log keeps
  * @param role the role by which the runtime has let them in
  * @param mayAppointOwners whether they hold {@code tenant:owner:transfer}, without which nobody gives the role of an
- *     owner or touches an invitation that gives it (multi-tenant §9.8.2)
+ *     owner, changes an owner or touches an invitation that makes one (multi-tenant §9.8.2)
  */
 public record StaffCaller(long tenantId, long memberId, TenantMemberType role, boolean mayAppointOwners) {
 }

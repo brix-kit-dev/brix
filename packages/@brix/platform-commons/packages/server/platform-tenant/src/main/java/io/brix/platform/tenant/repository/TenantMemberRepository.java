@@ -108,6 +108,11 @@ public interface TenantMemberRepository extends JpaRepository<TenantMember, Long
             + "WHERE tm.tenantId = :tenantId AND tm.memberType = 'OWNER' AND tm.status = 'ACTIVE'")
     boolean existsActiveOwnerByTenantId(@Param("tenantId") Long tenantId);
 
+    /** Whether the tenant has an owner in use beside this member. */
+    @Query("SELECT COUNT(tm) > 0 FROM TenantMember tm WHERE tm.tenantId = :tenantId AND tm.id <> :memberId "
+            + "AND tm.memberType = 'OWNER' AND tm.status = 'ACTIVE'")
+    boolean existsOtherActiveOwner(@Param("tenantId") Long tenantId, @Param("memberId") Long memberId);
+
     /**
      * Counts active members per tenant.
      *

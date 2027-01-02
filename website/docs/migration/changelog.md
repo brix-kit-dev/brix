@@ -147,10 +147,13 @@ All notable changes to Brix Framework are documented here.
   - Hosts of the version before do not know the page of the window. While they run beside the new one, whoever gets to one
     of them signs out and in again instead.
 - **The staff of a tenant give a member another role** (multi-tenant §8.2 and §9.8.2, BRX-TENANT-AUTHZ-010).
-  `PUT /api/tenant/members/{memberId}/role` takes `role`, which is `ADMIN` or `MEMBER`, with an `Idempotency-Key`, and
-  answers 204. It needs `tenant:member:update-role`, which owners and administrators hold, and a login of the last 15
-  minutes. The page `/tenant/members` of the staff console does it.
-  - 403 `platform-tenant.owner_only`: the member is an owner, whose role nobody changes here. 404
+  `PUT /api/tenant/members/{memberId}/role` takes `role`, which is `OWNER`, `ADMIN` or `MEMBER`, with an
+  `Idempotency-Key`, and answers 204. It needs `tenant:member:update-role`, which owners and administrators hold, and a
+  login of the last 15 minutes. The page `/tenant/members` of the staff console does it.
+  - Only an owner, who holds `tenant:owner:transfer`, makes somebody an owner or changes one: 403
+    `platform-tenant.owner_only` for everybody else. A tenant may have several. Whoever hands it over makes somebody
+    else an owner first and steps down then.
+  - 409 `platform-tenant.last_owner_protected`: the tenant would be left without an owner in use. 404
     `platform-tenant.member_not_found`: the tenant has no such member. Somebody who has the role already keeps it, and
     nothing is written.
   - The new role counts from the next call on. The membership's `authz_version` goes up, so that every token of the former
@@ -168,10 +171,10 @@ All notable changes to Brix Framework are documented here.
 - **The staff of a tenant take a member out of use, and put them back** (multi-tenant §8.1, BRX-TENANT-AUTHZ-010).
   `PUT /api/tenant/members/{memberId}/status` takes `status`, which is `DISABLED` or `ACTIVE`, with an `Idempotency-Key`,
   and answers 204. It needs `tenant:member:disable`, which owners and administrators hold, and a login of the last 15
-  minutes. The page `/tenant/members` of the staff console does it, for everybody in the tenant but oneself and the
-  owners.
-  - 403 `platform-tenant.owner_only` for an owner, 404 `platform-tenant.member_not_found` for somebody whom the tenant
-    does not have. Who is in that state already stays there, and nothing is written.
+  minutes. The page `/tenant/members` of the staff console does it, for everybody in the tenant but oneself.
+  - 403 `platform-tenant.owner_only` for an owner, unless another owner does it; 409
+    `platform-tenant.last_owner_protected` for the last owner in use; 404 `platform-tenant.member_not_found` for
+    somebody whom the tenant does not have. Who is in that state already stays there, and nothing is written.
   - Whoever is out of use is refused with 401 from the next call on. `GET /bff/session` ends their session and answers
     `authenticated: false`, where it went on as before, so that the console leads them to the login page. There they get
     into another tenant of theirs, or read that there is none that they can enter. The same holds for the people of a

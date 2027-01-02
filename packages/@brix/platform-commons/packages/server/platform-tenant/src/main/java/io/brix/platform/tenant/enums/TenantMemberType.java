@@ -57,13 +57,13 @@ public enum TenantMemberType {
      * <ul>
      *   <li>Full control over tenant settings and configuration</li>
      *   <li>Can manage all other members including admins</li>
-     *   <li>Can transfer ownership to another member</li>
+     *   <li>Can make another member an owner, too, and change or disable one</li>
      *   <li>Can delete/terminate the tenant</li>
      *   <li>Cannot be removed by admins</li>
      * </ul>
      *
-     * <p><b>Constraint:</b> Each tenant must have exactly one owner.
-     * Ownership transfer requires explicit action.
+     * <p><b>Constraint:</b> Once its first owner has accepted, a tenant always has at least one owner in use, and may
+     * have several. Whoever hands a tenant over makes somebody else an owner first and steps down then.
      */
     OWNER("Owner", "Tenant owner with full privileges", 100),
 

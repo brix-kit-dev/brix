@@ -122,7 +122,7 @@ describe('another role for a member', () => {
   });
 
   it.each([
-    ['platform-tenant.owner_only', 403, '对方现在是所有者，这里改不了所有者。请关上这个窗口，刷新名单。'],
+    ['platform-tenant.owner_only', 403, '只有所有者才能任命所有者、改所有者。您或对方的角色可能刚刚改了。请关上这个窗口，刷新名单。'],
     ['platform-tenant.caller_changed', 403, '这次没有做：您自己的角色刚刚改了，或者您被停用了。请刷新整个页面。'],
     ['platform-tenant.member_not_found', 404, '找不到这位成员了。请关上这个窗口，刷新名单。'],
     ['endpoint.idempotency_in_progress', 409, '不知道有没有做成。请再按一次，同样的内容不会做两遍。'],
@@ -172,6 +172,46 @@ describe('another role for a member', () => {
 
     const [first, second] = changes();
     expect(second.headers).toEqual(first.headers);
+  });
+});
+
+describe('an owner', () => {
+  const roles = () => within(dialog().getByLabelText('新角色')).getAllByRole('option').map((one) => one.textContent);
+
+  beforeEach(() => {
+    caller.permissions = [
+      'tenant:member:read', 'tenant:member:update-role', 'tenant:member:disable', 'tenant:owner:transfer',
+    ];
+    members = [member('1', 'OWNER', true), member('2', 'OWNER'), member('3', 'MEMBER')];
+  });
+
+  it('may appoint another one, and change or disable one', async () => {
+    await openDialogFor(2);
+    expect(lines().map((line) => line.split(' | ')[4])).toEqual(['改角色', '改角色停用', '改角色停用']);
+    expect(roles()).toEqual(['成员', '管理员', '所有者']);
+    choose('OWNER');
+    expect(dialog().getByText('和您一样，什么都能做，也能改您的角色、停用您。')).toBeTruthy();
+    pressInDialog('改角色');
+
+    expect((await dialog().findByRole('alert')).textContent).toBe('3@example.test 现在是所有者。');
+    expect(changes()[0]).toMatchObject({ url: '/tenant/members/3/role', data: { role: 'OWNER' } });
+  });
+
+  it('who steps down hears who can take it back, and is offered the next role first', async () => {
+    await openDialogFor(0);
+
+    expect(dialog().getByText(
+      '这是您自己的角色。改了以后您就不是所有者了，也不能自己改回来，要请别的所有者帮忙。')).toBeTruthy();
+    expect(dialog().getByLabelText<HTMLSelectElement>('新角色').value).toBe('ADMIN');
+  });
+
+  it.each(['改角色', '停用'])('hears why the last one stays: %s', async (name) => {
+    change = () => { throw refused(409, 'platform-tenant.last_owner_protected'); };
+    await openDialogFor(1, name);
+    pressInDialog(name);
+
+    expect((await dialog().findByRole('alert')).textContent)
+      .toBe('租户里至少要有一位在用的所有者，这是最后一位。请先让另一位在用的成员当所有者；已停用的要先恢复。');
   });
 });
 

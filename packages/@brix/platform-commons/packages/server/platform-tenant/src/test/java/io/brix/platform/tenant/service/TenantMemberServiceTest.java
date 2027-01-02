@@ -7,6 +7,7 @@
 package io.brix.platform.tenant.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.mock;
@@ -16,8 +17,10 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -38,6 +41,7 @@ import io.brix.platform.tenant.enums.MemberStatus;
 import io.brix.platform.tenant.enums.TenantMemberType;
 import io.brix.platform.tenant.repository.TenantAuditLogRepository;
 import io.brix.platform.tenant.repository.TenantMemberRepository;
+import io.brix.platform.tenant.repository.TenantRepository;
 import io.brix.platform.tenant.service.TenantMemberException.Code;
 import io.brix.platform.tenant.support.TenantDatabaseTest;
 import io.brix.platform.tenant.support.TransactionTemplateUnitOfWork;
@@ -59,9 +63,13 @@ class TenantMemberServiceTest extends TenantDatabaseTest {
     private static final long MEMBER = 103;
     private static final StaffCaller ADMINISTRATOR = new StaffCaller(ACME, 102, TenantMemberType.ADMIN, false);
     private static final StaffCaller APPOINTS_OWNERS = new StaffCaller(ACME, OWNER, TenantMemberType.OWNER, true);
+    private static final StaffCaller OTHER_OWNER = new StaffCaller(ACME, 102, TenantMemberType.OWNER, true);
 
     @Autowired
     private TenantMemberRepository members;
+
+    @Autowired
+    private TenantRepository tenants;
 
     @Autowired
     private TenantAuditLogRepository audits;
@@ -77,7 +85,7 @@ class TenantMemberServiceTest extends TenantDatabaseTest {
         when(identities.findIdentityEmails(anyCollection())).thenAnswer(call -> call.<Collection<Long>>getArgument(0)
             .stream().filter(identity -> identity != 16)
             .collect(Collectors.toMap(identity -> identity, identity -> identity + "@example.test")));
-        service = new TenantMemberServiceImpl(members, audits, identities, new SnowflakeIdGenerator(7),
+        service = new TenantMemberServiceImpl(tenants, members, audits, identities, new SnowflakeIdGenerator(7),
             new ObjectMapper());
         DATABASE.execute("""
             TRUNCATE sys_tenant CASCADE;
@@ -245,6 +253,91 @@ class TenantMemberServiceTest extends TenantDatabaseTest {
         assertEquals("MEMBER INVITED 1", roleStatusAndVersion(105));
         assertEquals("MEMBER REVOKED 1", roleStatusAndVersion(106));
         assertEquals("0", row("SELECT count(*) FROM biz_tenant_audit_log"));
+    }
+
+    /** Multi-tenant §9.8.2: somebody new is appointed first, and whoever was it can step down then. */
+    @Test
+    void anOwnerAppointsAnotherAndStepsDown() throws SQLException {
+        changeRole(APPOINTS_OWNERS, MEMBER, TenantMemberType.OWNER);
+        assertEquals("OWNER 2", roleAndVersion(MEMBER));
+        assertEquals("MEMBER_ROLE_CHANGED by 101 TENANT_MEMBER 103 {\"to\": \"OWNER\", \"from\": \"MEMBER\"}", audited());
+
+        changeRole(APPOINTS_OWNERS, OWNER, TenantMemberType.ADMIN);
+        assertEquals("ADMIN 2", roleAndVersion(OWNER));
+        StaffCaller successor = new StaffCaller(ACME, MEMBER, TenantMemberType.OWNER, true);
+        assertRefused(Code.LAST_OWNER_PROTECTED, () -> changeRole(successor, MEMBER, TenantMemberType.ADMIN));
+    }
+
+    /** Multi-tenant §5.6, T-18. An owner who is out of use helps nobody. */
+    @Test
+    void theLastOwnerInUseStaysOne() throws SQLException {
+        DATABASE.execute("UPDATE sys_tenant_member SET member_type = 'OWNER' WHERE id = 104");
+        assertRefused(Code.LAST_OWNER_PROTECTED, () -> changeRole(APPOINTS_OWNERS, OWNER, TenantMemberType.MEMBER));
+        assertRefused(Code.LAST_OWNER_PROTECTED, () -> changeStatus(APPOINTS_OWNERS, OWNER, MemberStatus.DISABLED));
+        assertEquals("OWNER ACTIVE 1", roleStatusAndVersion(OWNER));
+        assertEquals("0", row("SELECT count(*) FROM biz_tenant_audit_log"));
+
+        changeStatus(APPOINTS_OWNERS, 104, MemberStatus.ACTIVE);
+        changeStatus(new StaffCaller(ACME, 104, TenantMemberType.OWNER, true), OWNER, MemberStatus.DISABLED);
+        assertEquals("OWNER DISABLED 2", roleStatusAndVersion(OWNER));
+        changeRole(new StaffCaller(ACME, 104, TenantMemberType.OWNER, true), OWNER, TenantMemberType.MEMBER);
+        assertEquals("MEMBER DISABLED 3", roleStatusAndVersion(OWNER), "one who is out of use is no owner to keep");
+    }
+
+    /**
+     * Multi-tenant §5.6, I8: both are let in as owners, and both wait until one of them has the tenant for itself. Also
+     * with a third owner, the second is no owner any more who could put another one down.
+     */
+    @Test
+    void ofTwoOwnersWhoPutEachOtherDownTheSecondIsNoneAnyMore() throws Exception {
+        for (String owners : List.of("(101, 102)", "(101, 102, 103)")) {
+            DATABASE.execute("UPDATE sys_tenant_member SET member_type = 'OWNER', status = 'ACTIVE' WHERE id IN " + owners);
+            assertEquals(List.of(Code.CALLER_CHANGED), refusedTogether(
+                () -> changeRole(APPOINTS_OWNERS, 102, TenantMemberType.ADMIN),
+                () -> changeStatus(OTHER_OWNER, OWNER, MemberStatus.DISABLED)));
+            assertEquals(owners.contains("103") ? "2" : "1", ownersInUse(), owners);
+        }
+        assertEquals("2", row("SELECT count(*) FROM biz_tenant_audit_log"));
+    }
+
+    @Test
+    void ofTwoOwnersWhoStepDownTogetherOneStays() throws Exception {
+        DATABASE.execute("UPDATE sys_tenant_member SET member_type = 'OWNER' WHERE id = 102");
+
+        assertEquals(List.of(Code.LAST_OWNER_PROTECTED), refusedTogether(
+            () -> changeRole(APPOINTS_OWNERS, OWNER, TenantMemberType.ADMIN),
+            () -> changeRole(OTHER_OWNER, 102, TenantMemberType.MEMBER)));
+
+        assertEquals("1", ownersInUse());
+        assertEquals("1", row("SELECT count(*) FROM biz_tenant_audit_log"));
+    }
+
+    /** What is refused of two calls that are let in and then wait for the tenant together. */
+    private static List<Object> refusedTogether(Runnable one, Runnable other) throws Exception {
+        ExecutorService staff = Executors.newFixedThreadPool(2);
+        try (Connection tenant = DATABASE.connect(); Statement statement = tenant.createStatement()) {
+            tenant.setAutoCommit(false);
+            statement.execute("SELECT id FROM sys_tenant WHERE id = 1 FOR NO KEY UPDATE");
+            List<Future<?>> both = List.of(staff.submit(one), staff.submit(other));
+            DATABASE.awaitSessionsWaitingForALock(2);
+            tenant.commit();
+            List<Object> refusals = new ArrayList<>();
+            for (Future<?> call : both) {
+                try {
+                    call.get(20, TimeUnit.SECONDS);
+                } catch (ExecutionException refused) {
+                    refusals.add(assertInstanceOf(TenantMemberException.class, refused.getCause()).code());
+                }
+            }
+            return refusals;
+        } finally {
+            staff.shutdownNow();
+        }
+    }
+
+    private static String ownersInUse() throws SQLException {
+        return row("SELECT count(*) FROM sys_tenant_member WHERE tenant_id = 1 AND member_type = 'OWNER' "
+            + "AND status = 'ACTIVE'");
     }
 
     private void changeStatus(StaffCaller caller, long member, MemberStatus status) {

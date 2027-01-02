@@ -36,7 +36,8 @@ public interface TenantMemberService {
 
     /**
      * Gives a member another role. What they are signed in with holds the former one and is refused from then on
-     * (multi-tenant §8.2). Somebody who has the role already keeps everything as it is.
+     * (multi-tenant §8.2). Somebody who has the role already keeps everything as it is. The last owner in use stays one
+     * (§5.6).
      *
      * @param caller who does it; only somebody who may appoint owners makes one, or gives an owner another role
      * @param memberId a member of the caller's tenant, the caller included
@@ -46,7 +47,8 @@ public interface TenantMemberService {
 
     /**
      * Takes a member out of use, which keeps them out of the tenant from their next call on, or puts one back into use
-     * with the role that they had. Somebody whose status it is already keeps everything as it is.
+     * with the role that they had. Somebody whose status it is already keeps everything as it is. The last owner in use
+     * stays so (§5.6).
      *
      * @param caller who does it; only somebody who may appoint owners does it to one
      * @param memberId a member of the caller's tenant who is in use or out of use

@@ -30,7 +30,10 @@ final class PlatformTenantEndpointException extends BrixException {
             "platform-tenant.first_owner_actor_identity_required", ErrorCategory.DENIED),
         /** The caller holds no {@code tenant:member:invite} for the whole tenant. */
         MEMBER_INVITE_PERMISSION_REQUIRED(
-            "platform-tenant.member_invite_permission_required", ErrorCategory.DENIED);
+            "platform-tenant.member_invite_permission_required", ErrorCategory.DENIED),
+        /** The caller holds {@code tenant:owner:transfer} alone, without the permission for what they change. */
+        MEMBER_CHANGE_PERMISSION_REQUIRED(
+            "platform-tenant.member_change_permission_required", ErrorCategory.DENIED);
 
         private final String wireCode;
         private final ErrorCategory category;
